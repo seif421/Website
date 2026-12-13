@@ -62,7 +62,7 @@ function Page() {
           body: (
             <>
               <p>
-                {t("We store your shopping cart and sign-in session in your browser so the site works. We do not use advertising trackers.")}
+                {t("We store your shopping cart and sign-in session in your browser so the site works. We use Google Analytics to count visits and see which pages are popular. It does not know your name, and we do not use it for advertising.")}
               </p>
             </>
           ),

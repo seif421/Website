@@ -166,7 +166,7 @@ export const more: Record<string, string> = {
   "Who we share it with": "مع من نشاركها",
   "Only with services that help us run the shop: our hosting and database providers, our payment provider, carriers and fulfilment partners who need your name, address and phone number to deliver your order, and email delivery services. We do not sell your personal data.": "فقط مع الخدمات التي تساعدنا في تشغيل المتجر: مزوّدو الاستضافة وقواعد البيانات، ومزوّد الدفع، وشركات الشحن وشركاء التجهيز الذين يحتاجون اسمك وعنوانك ورقم هاتفك لتوصيل طلبك، وخدمات إرسال البريد الإلكتروني. نحن لا نبيع بياناتك الشخصية.",
   "Cookies and similar storage": "ملفات تعريف الارتباط والتخزين المشابه",
-  "We store your shopping cart and sign-in session in your browser so the site works. We do not use advertising trackers.": "نحفظ سلة التسوق وجلسة تسجيل الدخول في متصفحك حتى يعمل الموقع. لا نستخدم أدوات تتبع إعلانية.",
+  "We store your shopping cart and sign-in session in your browser so the site works. We use Google Analytics to count visits and see which pages are popular. It does not know your name, and we do not use it for advertising.": "نحفظ سلة التسوق وجلسة تسجيل الدخول في متصفحك حتى يعمل الموقع. نستخدم Google Analytics لعدّ الزيارات ومعرفة الصفحات الأكثر زيارة. لا يعرف اسمك ولا نستخدمه للإعلانات.",
   "How long we keep it": "مدة الاحتفاظ بها",
   "We keep order records for as long as required by tax and accounting law. Account data is kept until you ask us to delete your account.": "نحتفظ بسجلات الطلبات للمدة التي يتطلبها قانون الضرائب والمحاسبة. وتُحفظ بيانات الحساب حتى تطلب منا حذف حسابك.",
   "Your rights": "حقوقك",
