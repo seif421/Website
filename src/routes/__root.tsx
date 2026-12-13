@@ -103,6 +103,10 @@ function ErrorComponent({ error, reset }: { error: unknown; reset: () => void })
 const GA_ID = /^G-[A-Z0-9]{6,14}$/.test(import.meta.env.VITE_GA_MEASUREMENT_ID ?? "")
   ? (import.meta.env.VITE_GA_MEASUREMENT_ID as string)
   : "";
+// Google AdSense. Off until VITE_ADSENSE_CLIENT is set. Google checks for this exact tag when it reviews the site.
+const ADSENSE_ID = /^ca-pub-\d{10,20}$/.test(import.meta.env.VITE_ADSENSE_CLIENT ?? "")
+  ? (import.meta.env.VITE_ADSENSE_CLIENT as string)
+  : "";
 const GOOGLE_VERIFICATION = (import.meta.env.VITE_GOOGLE_SITE_VERIFICATION ?? "").replace(/[^A-Za-z0-9_-]/g, "");
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
@@ -134,14 +138,24 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
           : []),
       ],
       // Google Analytics 4. Off until VITE_GA_MEASUREMENT_ID is set. Admin pages are never counted.
-      scripts: GA_ID
+      scripts: [
+        ...(ADSENSE_ID
+          ? [
+              {
+                src: `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${ADSENSE_ID}`,
+                async: true,
+                crossOrigin: "anonymous" as const,
+              },
+            ]
+          : []),
+        ...(GA_ID
         ? [
             { src: `https://www.googletagmanager.com/gtag/js?id=${GA_ID}`, async: true },
             {
               children: `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());if(!/^\\/(admin|setup-admin)/.test(location.pathname)){gtag('config','${GA_ID}')}`,
             },
           ]
-        : [],
+        : [])],
       links: [
         { rel: "stylesheet", href: appCss },
         ...(icon ? [{ rel: "icon", href: icon }] : []),
