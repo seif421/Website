@@ -107,6 +107,8 @@ const GA_ID = /^G-[A-Z0-9]{6,14}$/.test(import.meta.env.VITE_GA_MEASUREMENT_ID ?
 const ADSENSE_ID = /^ca-pub-\d{10,20}$/.test(import.meta.env.VITE_ADSENSE_CLIENT ?? "")
   ? (import.meta.env.VITE_ADSENSE_CLIENT as string)
   : "";
+// Public address used in the "site name" data Google reads. Set VITE_SITE_URL when a custom domain is connected.
+const SITE_URL = (import.meta.env.VITE_SITE_URL || "https://rivvo-shop.vercel.app").replace(/\/+$/, "");
 const GOOGLE_VERIFICATION = (import.meta.env.VITE_GOOGLE_SITE_VERIFICATION ?? "").replace(/[^A-Za-z0-9_-]/g, "");
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
@@ -117,6 +119,31 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     const brand = (loaderData as SiteData | undefined)?.brand ?? defaultSiteData().brand;
     const og = imageUrl(brand.ogImage);
     const icon = imageUrl(brand.favicon);
+    const logo = imageUrl(brand.logo);
+    // Tells Google the site is called "Rivvo" (not "Vercel") and which logo to use.
+    const identity = JSON.stringify([
+      {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        name: brand.name,
+        alternateName: [`${brand.name} Egypt`, `${brand.name} Shop`, "ريفو"],
+        url: `${SITE_URL}/`,
+        inLanguage: ["en", "ar"],
+        potentialAction: {
+          "@type": "SearchAction",
+          target: `${SITE_URL}/shop?q={search_term_string}`,
+          "query-input": "required name=search_term_string",
+        },
+      },
+      {
+        "@context": "https://schema.org",
+        "@type": "Organization",
+        name: brand.name,
+        url: `${SITE_URL}/`,
+        ...(logo || icon ? { logo: logo ?? icon } : {}),
+        sameAs: [brand.instagram, brand.facebook, brand.x].filter(Boolean),
+      },
+    ]).replace(/</g, "\\u003c");
     return {
       meta: [
         { charSet: "utf-8" },
@@ -128,6 +155,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         { property: "og:description", content: brand.seoDescription },
         { property: "og:type", content: "website" },
         { property: "og:site_name", content: brand.name },
+        { property: "og:url", content: `${SITE_URL}/` },
         ...(og ? [{ property: "og:image", content: og }] : []),
         { name: "twitter:card", content: og ? "summary_large_image" : "summary" },
         { name: "twitter:title", content: brand.seoTitle },
@@ -139,6 +167,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       ],
       // Google Analytics 4. Off until VITE_GA_MEASUREMENT_ID is set. Admin pages are never counted.
       scripts: [
+        { type: "application/ld+json", children: identity },
         ...(ADSENSE_ID
           ? [
               {
@@ -158,7 +187,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         : [])],
       links: [
         { rel: "stylesheet", href: appCss },
-        ...(icon ? [{ rel: "icon", href: icon }] : []),
+        ...(icon ? [{ rel: "icon", href: icon }, { rel: "apple-touch-icon", href: icon }] : []),
         { rel: "preconnect", href: "https://fonts.googleapis.com" },
         { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" as const },
         {
