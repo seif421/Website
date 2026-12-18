@@ -9,6 +9,9 @@ import { Button } from "@/components/ui/button";
 import { ShieldAlert, Loader2 } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/admin")({
+  head: () => ({
+    meta: [{ title: "Admin — Rivvo" }, { name: "robots", content: "noindex" }],
+  }),
   component: AdminLayout,
 });
 
@@ -94,11 +97,11 @@ function AdminLayout() {
     <SidebarProvider>
       <div className="flex min-h-screen w-full bg-muted/30">
         <AdminSidebar />
-        <SidebarInset className="flex flex-1 flex-col">
+        <SidebarInset className="flex min-w-0 flex-1 flex-col">
           <AdminTopbar />
-          <main className="flex-1">
+          <div className="min-w-0 flex-1">
             <Outlet />
-          </main>
+          </div>
         </SidebarInset>
       </div>
     </SidebarProvider>
