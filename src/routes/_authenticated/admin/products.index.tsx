@@ -512,8 +512,11 @@ function ProductsPage() {
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+          <Button variant="outline" onClick={() => navigate({ to: "/admin/dropzawy" })}>
+            <Upload className="size-4" /> Dropzawy
+          </Button>
           <Button variant="outline" onClick={() => fileRef.current?.click()}>
-            <Upload className="size-4" /> Import
+            <Upload className="size-4" /> CSV
           </Button>
           <Button onClick={() => navigate({ to: "/admin/products/new" })}>
             <Plus className="size-4" /> New product
@@ -764,13 +767,25 @@ function ProductsPage() {
                       </TableCell>
                       <TableCell className="font-mono text-xs">{p.sku ?? "—"}</TableCell>
                       <TableCell>
-                        <span
-                          className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_VARIANTS[p.status]}`}
+                        <button
+                          type="button"
+                          title={p.status === "published" ? "Click to set as draft" : "Click to publish live"}
+                          onClick={async () => {
+                            const nextStatus = p.status === "published" ? "draft" : "published";
+                            const { error } = await supabase
+                              .from("products")
+                              .update({ status: nextStatus })
+                              .eq("id", p.id);
+                            if (error) return toast.error(error.message);
+                            toast.success(nextStatus === "published" ? "Published live" : "Moved to draft");
+                            load();
+                          }}
+                          className={`inline-flex cursor-pointer rounded-full px-2 py-0.5 text-xs font-medium transition-opacity hover:opacity-80 ${STATUS_VARIANTS[p.status]}`}
                         >
                           {p.status}
-                        </span>
+                        </button>
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="whitespace-nowrap">
                         <div className="font-medium">{money(Number(p.price ?? 0))}</div>
                         {p.sale_price && (
                           <div className="text-xs text-emerald-600">

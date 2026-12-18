@@ -1,15 +1,18 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   AlertCircle,
+  Bookmark,
   Check,
   Clipboard,
+  ClipboardPaste,
   ExternalLink,
   FileJson,
   Loader2,
   PackagePlus,
   Plus,
+  Rocket,
   Trash2,
 } from "lucide-react";
 import { PageShell } from "@/components/admin/page-shell";
@@ -20,6 +23,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -64,9 +68,28 @@ type ExtractedProduct = {
 
 const MAX_BATCH = 10;
 
-function makeProduct(raw: ExtractedProduct): ImportedProduct {
+function round5(n: number) {
+  return Math.max(5, Math.round(n / 5) * 5);
+}
+
+/** Auto-detect clothing sizes when Dropzawy descriptions include a size guide. */
+function detectSizes(text: string): string {
+  const ordered = ["XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL"];
+  const found = ordered.filter((sz) => {
+    const pattern =
+      sz === "2XL"
+        ? /\b(?:2XL|XXL|Double\s*X)\b/i
+        : new RegExp(`(?:^|[\\s(*•-])(${sz})(?:[\\s):*\\-–]|\\s*fits|\\s*wears)`, "m");
+    return pattern.test(text);
+  });
+  return found.length >= 2 ? found.join(", ") : "";
+}
+
+function makeProduct(raw: ExtractedProduct, markupPct = 35): ImportedProduct {
   const min = Number(raw.supplierPriceMin ?? 0);
   const max = Number(raw.supplierPriceMax ?? raw.supplierPriceMin ?? 0);
+  const desc = cleanSpacing(String(raw.description ?? ""));
+  const autoSell = min > 0 ? String(round5(min * (1 + markupPct / 100))) : "";
   return {
     sourceUrl: String(raw.sourceUrl ?? ""),
     supplierProductId: String(raw.supplierProductId ?? ""),
@@ -74,10 +97,10 @@ function makeProduct(raw: ExtractedProduct): ImportedProduct {
     vendor: String(raw.vendor ?? ""),
     supplierPriceMin: min > 0 ? String(min) : "",
     supplierPriceMax: max > 0 ? String(max) : "",
-    sellingPrice: "",
+    sellingPrice: autoSell,
     stock: "",
-    sizes: "",
-    description: cleanSpacing(String(raw.description ?? "")),
+    sizes: detectSizes(desc),
+    description: desc,
     images: Array.isArray(raw.images)
       ? raw.images
           .filter((v): v is string => typeof v === "string" && /^https?:\/\//i.test(v))
@@ -86,6 +109,20 @@ function makeProduct(raw: ExtractedProduct): ImportedProduct {
     shippingNote: String(raw.shippingNote ?? ""),
     selected: true,
   };
+}
+
+function decodeImportHash(hash: string): ExtractedProduct | ExtractedProduct[] | null {
+  if (!hash.startsWith("#import=")) return null;
+  try {
+    const b64 = hash.slice("#import=".length).replace(/-/g, "+").replace(/_/g, "/");
+    const pad = b64.length % 4 ? "=".repeat(4 - (b64.length % 4)) : "";
+    const bin = atob(b64 + pad);
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    const json = new TextDecoder().decode(bytes);
+    return JSON.parse(json) as ExtractedProduct | ExtractedProduct[];
+  } catch {
+    return null;
+  }
 }
 
 function productIdFromUrl(url: string) {
@@ -100,10 +137,12 @@ function productIdFromUrl(url: string) {
 
 function DropzawyImportPage() {
   const { user } = useAuth();
+  const dragLinkRef = useRef<HTMLAnchorElement>(null);
   const [jsonText, setJsonText] = useState("");
   const [products, setProducts] = useState<ImportedProduct[]>([]);
   const [markup, setMarkup] = useState("35");
   const [defaultStock, setDefaultStock] = useState("10");
+  const [publishNow, setPublishNow] = useState(true);
   const [categoryId, setCategoryId] = useState("");
   const [categories, setCategories] = useState<{ id: string; name: string }[]>([]);
   const [loadingCategories, setLoadingCategories] = useState(true);
@@ -115,6 +154,7 @@ function DropzawyImportPage() {
       .from("categories")
       .select("id,name")
       .is("deleted_at", null)
+      .eq("is_active", true)
       .order("name")
       .then(({ data, error }) => {
         if (error) toast.error("Could not load categories", { description: error.message });
@@ -124,29 +164,74 @@ function DropzawyImportPage() {
   }, []);
 
   const bookmarklet = useMemo(() => {
-    const script = `(async()=>{const txt=e=>(e?.innerText||e?.textContent||"").trim();const h1=document.querySelector("h1");const title=txt(h1)||document.title;const body=txt(document.querySelector("main")||document.body);const priceText=(body.match(/[\\d,.]+\\s*EGP(?:\\s*[-–]\\s*[\\d,.]+\\s*EGP)?/i)||[])[0]||"";const nums=(priceText.match(/[\\d,.]+/g)||[]).map(x=>Number(x.replace(/,/g,""))).filter(Number.isFinite);const vendor=(body.match(/Vendor:\\s*([^\\n]+)/i)||[])[1]||"";const descNodes=[...document.querySelectorAll("h2,h3,h4")].filter(e=>/description/i.test(txt(e)));let description="";if(descNodes[0]){let n=descNodes[0].nextElementSibling;description=txt(n)}if(!description){const m=body.match(/Description\\s*([\\s\\S]{20,1200})/i);description=m?.[1]?.trim()||""}const images=[...document.images].filter(i=>i.naturalWidth>180).map(i=>i.currentSrc||i.src).filter((v,i,a)=>/^https?:/i.test(v)&&a.indexOf(v)===i).slice(0,12);const data={sourceUrl:location.href,supplierProductId:location.pathname.split("/").filter(Boolean).pop()||"",name:title.replace(/\\s*[-|].*$/,"").trim(),vendor,supplierPriceMin:nums.length?Math.min(...nums):"",supplierPriceMax:nums.length?Math.max(...nums):"",description,images,shippingNote:(body.match(/This product[\\s\\S]{0,220}/i)||[])[0]||""};const out=JSON.stringify(data,null,2);try{await navigator.clipboard.writeText(out);alert("Dropzawy product data copied. Return to Rivvo and paste it.")}catch(e){prompt("Copy this product data and paste it into Rivvo:",out)}})();`;
+    const targetOrigin =
+      typeof window !== "undefined" ? window.location.origin : "https://rivvo-shop.vercel.app";
+    const script = `(async()=>{const txt=e=>(e?.innerText||e?.textContent||"").trim();const h1=document.querySelector("h1");const title=txt(h1)||document.title;const body=txt(document.querySelector("main")||document.body);const priceText=(body.match(/[\\d,.]+\\s*EGP(?:\\s*[-–]\\s*[\\d,.]+\\s*EGP)?/i)||[])[0]||"";const nums=(priceText.match(/[\\d,.]+/g)||[]).map(x=>Number(x.replace(/,/g,""))).filter(Number.isFinite);const vendor=(body.match(/Vendor:\\s*([^\\n]+)/i)||[])[1]||"";const descNodes=[...document.querySelectorAll("h2,h3,h4")].filter(e=>/description/i.test(txt(e)));let description="";if(descNodes[0]){let n=descNodes[0].nextElementSibling;description=txt(n)}if(!description){const m=body.match(/Description\\s*([\\s\\S]{20,1400})/i);description=m?.[1]?.trim()||""}const images=[...document.images].filter(i=>i.naturalWidth>180).map(i=>i.currentSrc||i.src).filter((v,i,a)=>/^https?:/i.test(v)&&a.indexOf(v)===i).slice(0,12);const data={sourceUrl:location.href,supplierProductId:location.pathname.split("/").filter(Boolean).pop()||"",name:title.replace(/\\s*[-|].*$/,"").trim(),vendor,supplierPriceMin:nums.length?Math.min(...nums):"",supplierPriceMax:nums.length?Math.max(...nums):"",description:description.slice(0,2200),images,shippingNote:(body.match(/This product[\\s\\S]{0,220}/i)||[])[0]||""};const out=JSON.stringify(data);try{await navigator.clipboard.writeText(out)}catch{}const bytes=new TextEncoder().encode(out);let bin="";bytes.forEach(b=>bin+=String.fromCharCode(b));const b64=btoa(bin).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");const dest="${targetOrigin}/admin/dropzawy#import="+b64;const w=window.open(dest,"rivvo_importer");if(!w){alert("Product copied! Return to Rivvo and click Paste from clipboard.")}})();`;
     return "javascript:" + script;
+  }, []);
+
+  // Set javascript: href via DOM ref so users can drag-and-drop it straight to their bookmarks bar.
+  useEffect(() => {
+    if (dragLinkRef.current) dragLinkRef.current.setAttribute("href", bookmarklet);
+  }, [bookmarklet]);
+
+  const addExtracted = (parsed: ExtractedProduct | ExtractedProduct[]) => {
+    const list = Array.isArray(parsed) ? parsed : [parsed];
+    if (!list.length) throw new Error("The data does not contain any products.");
+    if (list.length > MAX_BATCH) throw new Error("You can import up to 10 products per batch.");
+    const pct = Number(markup) || 35;
+    const mapped = list.map((raw) => {
+      const sourceUrl = String(raw.sourceUrl ?? "");
+      const supplierProductId = String(raw.supplierProductId || productIdFromUrl(sourceUrl));
+      return makeProduct({ ...raw, sourceUrl, supplierProductId }, pct);
+    });
+    if (mapped.some((p) => !p.name.trim())) throw new Error("Every product needs a name.");
+    setProducts((current) => [...current, ...mapped].slice(0, MAX_BATCH));
+    toast.success(`${mapped.length} product(s) ready to publish`);
+  };
+
+  // Receive 1-click products sent from the Dropzawy bookmarklet via URL hash (#import=...).
+  useEffect(() => {
+    const handleHash = () => {
+      if (typeof window === "undefined" || !window.location.hash.startsWith("#import=")) return;
+      const decoded = decodeImportHash(window.location.hash);
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      if (decoded) {
+        try {
+          addExtracted(decoded);
+        } catch (err) {
+          toast.error("Could not load sent product", {
+            description: err instanceof Error ? err.message : "Try pasting instead.",
+          });
+        }
+      }
+    };
+    handleHash();
+    window.addEventListener("hashchange", handleHash);
+    return () => window.removeEventListener("hashchange", handleHash);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const selectedCount = products.filter((p) => p.selected).length;
   const updateProduct = (index: number, patch: Partial<ImportedProduct>) =>
     setProducts((current) => current.map((p, i) => (i === index ? { ...p, ...patch } : p)));
 
-  function parseProducts() {
+  function applyMarkupToAll() {
+    const pct = Number(markup) || 0;
+    setProducts((current) =>
+      current.map((p) => {
+        const c = Number(p.supplierPriceMin);
+        return c > 0 ? { ...p, sellingPrice: String(round5(c * (1 + pct / 100))) } : p;
+      }),
+    );
+    toast.success(`Applied +${pct}% markup to all items`);
+  }
+
+  function parseProducts(rawInput?: string) {
     try {
-      const parsed = JSON.parse(jsonText) as ExtractedProduct | ExtractedProduct[];
-      const list = Array.isArray(parsed) ? parsed : [parsed];
-      if (!list.length) throw new Error("The JSON does not contain any products.");
-      if (list.length > MAX_BATCH) throw new Error("You can import up to 10 products per batch.");
-      const mapped = list.map((raw) => {
-        const sourceUrl = String(raw.sourceUrl ?? "");
-        const supplierProductId = String(raw.supplierProductId || productIdFromUrl(sourceUrl));
-        return makeProduct({ ...raw, sourceUrl, supplierProductId });
-      });
-      if (mapped.some((p) => !p.name.trim())) throw new Error("Every product needs a name.");
-      setProducts((current) => [...current, ...mapped].slice(0, MAX_BATCH));
+      const parsed = JSON.parse(rawInput ?? jsonText) as ExtractedProduct | ExtractedProduct[];
+      addExtracted(parsed);
       setJsonText("");
-      toast.success(`${mapped.length} product(s) added to the review list`);
     } catch (error) {
       toast.error("Could not read product data", {
         description: error instanceof Error ? error.message : "Check the pasted JSON.",
@@ -154,9 +239,19 @@ function DropzawyImportPage() {
     }
   }
 
+  async function pasteFromClipboard() {
+    try {
+      const clip = await navigator.clipboard.readText();
+      if (!clip.trim()) return toast.error("Clipboard is empty");
+      parseProducts(clip);
+    } catch {
+      toast.error("Browser blocked clipboard read — paste into the box below with Ctrl+V.");
+    }
+  }
+
   function addBlankProduct() {
     if (products.length >= MAX_BATCH) return toast.error("A batch can contain up to 10 products.");
-    setProducts((current) => [...current, makeProduct({})]);
+    setProducts((current) => [...current, makeProduct({}, Number(markup) || 35)]);
   }
 
   async function importSelected() {
@@ -219,7 +314,7 @@ function DropzawyImportPage() {
         const row = {
           name: p.name.trim().slice(0, 150),
           slug,
-          status: "draft",
+          status: publishNow ? "published" : "draft",
           is_active: true,
           category_id: categoryId || null,
           supplier_id: supplier.id,
@@ -287,7 +382,12 @@ function DropzawyImportPage() {
         });
       }
 
-      if (imported) toast.success(`${imported} product(s) imported as drafts`);
+      if (imported)
+        toast.success(
+          publishNow
+            ? `${imported} product(s) published live on Rivvo!`
+            : `${imported} product(s) imported as drafts`,
+        );
       if (errors.length)
         toast.error(`${errors.length} product(s) skipped`, {
           description: errors.slice(0, 4).join("\n"),
@@ -316,8 +416,8 @@ function DropzawyImportPage() {
 
   return (
     <PageShell
-      title="Dropzawy product importer"
-      description="Bring Dropzawy products into Rivvo in batches of up to 10. Imported products are saved as drafts for review."
+      title="Dropzawy 1-click importer"
+      description="Send products straight from Dropzawy and publish them to Rivvo in one click."
       breadcrumbs={[{ label: "Admin", to: "/admin" }, { label: "Dropzawy importer" }]}
       actions={<Badge variant="secondary">Dropzawy only</Badge>}
     >
@@ -325,18 +425,29 @@ function DropzawyImportPage() {
         <section className="rounded-xl border bg-card p-4 sm:p-5">
           <div className="flex items-start gap-3">
             <div className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
-              <Clipboard className="size-5" />
+              <Bookmark className="size-5" />
             </div>
             <div className="min-w-0 flex-1">
-              <h2 className="font-semibold">Step 1 — Add the Dropzawy data copier</h2>
+              <h2 className="font-semibold">Step 1 — Drag this button to your bookmarks bar (once)</h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                Dropzawy product pages are inside your signed-in dashboard, so Rivvo cannot read
-                them directly from its server. This small bookmarklet reads the product page in your
-                browser and copies the visible product details. It does not ask for or store your
-                Dropzawy password.
+                When you open any product on Dropzawy and click <strong>Send to Rivvo</strong>, it
+                opens this page with the title, photos, price (+{markup}%), description, and sizes
+                already filled in.
               </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Button onClick={copyBookmarklet}>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <a
+                  ref={dragLinkRef}
+                  href="#send-to-rivvo"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    toast.info("Drag this button up to your browser bookmarks bar!");
+                  }}
+                  draggable
+                  className="inline-flex h-10 cursor-grab items-center gap-2 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm hover:bg-primary/90 active:cursor-grabbing"
+                >
+                  <Bookmark className="size-4" /> Send to Rivvo
+                </a>
+                <Button variant="outline" onClick={copyBookmarklet}>
                   <Clipboard className="size-4" />{" "}
                   {bookmarkletCopied ? "Copied" : "Copy bookmarklet"}
                 </Button>
@@ -351,58 +462,57 @@ function DropzawyImportPage() {
                 </Button>
               </div>
               <details className="mt-3 text-xs text-muted-foreground">
-                <summary className="cursor-pointer">Show bookmarklet code</summary>
+                <summary className="cursor-pointer">Show bookmarklet code (manual setup)</summary>
                 <code className="mt-2 block max-h-28 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-2">
                   {bookmarklet}
                 </code>
               </details>
-              <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
-                <li>Click Copy bookmarklet.</li>
-                <li>
-                  Create a browser bookmark named <strong>Copy to Rivvo</strong> and paste the
-                  copied text into its URL field.
-                </li>
-                <li>
-                  On a Dropzawy product page, click that bookmark. It copies the product details.
-                </li>
-                <li>Return here and paste the copied JSON below. Repeat for up to 10 products.</li>
-              </ol>
             </div>
           </div>
         </section>
 
         <section className="rounded-xl border bg-card p-4 sm:p-5">
-          <div className="flex items-center gap-2">
-            <FileJson className="size-5 text-primary" />
-            <h2 className="font-semibold">Step 2 — Paste product data</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <FileJson className="size-5 text-primary" />
+              <h2 className="font-semibold">Step 2 — Or paste copied product data</h2>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                onClick={pasteFromClipboard}
+                disabled={products.length >= MAX_BATCH}
+              >
+                <ClipboardPaste className="size-4" /> Paste from clipboard
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={addBlankProduct}
+                disabled={products.length >= MAX_BATCH}
+              >
+                <PackagePlus className="size-4" /> Add manually
+              </Button>
+            </div>
           </div>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Paste the copied JSON for one product, or a JSON array containing multiple products. You
-            can also add a product manually below.
-          </p>
           <Textarea
-            className="mt-3 min-h-36 font-mono text-xs"
+            className="mt-3 min-h-24 font-mono text-xs"
             value={jsonText}
             onChange={(e) => setJsonText(e.target.value)}
-            placeholder={
-              '{\n  "name": "Product name",\n  "sourceUrl": "https://dropzawy.com/...",\n  "supplierPriceMin": 500,\n  "supplierPriceMax": 600,\n  "images": ["https://..."]\n}'
-            }
+            placeholder="Products sent via 'Send to Rivvo' appear below automatically. Or paste JSON here..."
           />
-          <div className="mt-3 flex flex-wrap gap-2">
+          <div className="mt-2 flex flex-wrap items-center gap-2">
             <Button
-              onClick={parseProducts}
+              size="sm"
+              variant="outline"
+              onClick={() => parseProducts()}
               disabled={!jsonText.trim() || products.length >= MAX_BATCH}
             >
-              <Plus className="size-4" /> Add to review list
+              <Plus className="size-4" /> Add pasted JSON
             </Button>
-            <Button
-              variant="outline"
-              onClick={addBlankProduct}
-              disabled={products.length >= MAX_BATCH}
-            >
-              <PackagePlus className="size-4" /> Add manually
-            </Button>
-            <span className="self-center text-xs text-muted-foreground">
+            <span className="text-xs text-muted-foreground">
               {products.length}/{MAX_BATCH} products in batch
             </span>
           </div>
@@ -432,13 +542,18 @@ function DropzawyImportPage() {
               </div>
               <div className="space-y-1">
                 <Label>Default markup (%)</Label>
-                <Input
-                  type="number"
-                  min="0"
-                  max="1000"
-                  value={markup}
-                  onChange={(e) => setMarkup(e.target.value)}
-                />
+                <div className="flex gap-2">
+                  <Input
+                    type="number"
+                    min="0"
+                    max="1000"
+                    value={markup}
+                    onChange={(e) => setMarkup(e.target.value)}
+                  />
+                  <Button type="button" variant="outline" size="sm" onClick={applyMarkupToAll}>
+                    Apply all
+                  </Button>
+                </div>
               </div>
               <div className="space-y-1">
                 <Label>Rivvo category (optional)</Label>
@@ -480,7 +595,9 @@ function DropzawyImportPage() {
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <p className="font-medium">{p.name || "Untitled product"}</p>
-                          <Badge variant="outline">Draft on import</Badge>
+                          <Badge variant={publishNow ? "default" : "outline"}>
+                            {publishNow ? "Publish live" : "Draft on import"}
+                          </Badge>
                         </div>
                         <p className="mt-1 break-all text-xs text-muted-foreground">
                           {p.sourceUrl || "Add the Dropzawy product URL"}
@@ -664,17 +781,25 @@ function DropzawyImportPage() {
               })}
             </div>
             <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-              <p className="text-xs text-muted-foreground">
-                Products are imported as drafts and will not appear in the public shop until you
-                publish them.
-              </p>
+              <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium">
+                <Switch checked={publishNow} onCheckedChange={setPublishNow} />
+                <span>
+                  {publishNow
+                    ? "Publish live on Rivvo immediately"
+                    : "Save as drafts (hidden until published)"}
+                </span>
+              </label>
               <Button onClick={importSelected} disabled={importing || selectedCount === 0}>
                 {importing ? (
                   <Loader2 className="size-4 animate-spin" />
+                ) : publishNow ? (
+                  <Rocket className="size-4" />
                 ) : (
                   <Check className="size-4" />
                 )}{" "}
-                Import {selectedCount} selected
+                {publishNow
+                  ? `Import & Publish ${selectedCount}`
+                  : `Import ${selectedCount} as drafts`}
               </Button>
             </div>
           </section>
