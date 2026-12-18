@@ -18,7 +18,13 @@ export type CartItem = {
   price: number;
   image: string | null;
   quantity: number;
+  variantId?: string | null;
+  variantName?: string | null;
 };
+
+export function cartItemKey(item: Pick<CartItem, "productId" | "variantId">): string {
+  return item.variantId ? `${item.productId}::${item.variantId}` : item.productId;
+}
 
 type CartContextValue = {
   items: CartItem[];
@@ -26,8 +32,8 @@ type CartContextValue = {
   count: number;
   subtotal: number;
   add: (item: Omit<CartItem, "quantity">, quantity?: number) => void;
-  setQuantity: (productId: string, quantity: number) => void;
-  remove: (productId: string) => void;
+  setQuantity: (keyOrProductId: string, quantity: number) => void;
+  remove: (keyOrProductId: string) => void;
   clear: () => void;
 };
 
@@ -59,6 +65,8 @@ function readStored(): CartItem[] {
       .map((i) => ({
         ...i,
         image: typeof i.image === "string" ? i.image : null,
+        variantId: typeof i.variantId === "string" ? i.variantId : null,
+        variantName: typeof i.variantName === "string" ? i.variantName : null,
         quantity: clampQty(i.quantity),
       }));
   } catch {
@@ -86,11 +94,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, [items, ready]);
 
   const add = useCallback((item: Omit<CartItem, "quantity">, quantity = 1) => {
+    const key = cartItemKey(item);
     setItems((prev) => {
-      const existing = prev.find((i) => i.productId === item.productId);
+      const existing = prev.find((i) => cartItemKey(i) === key);
       if (existing) {
         return prev.map((i) =>
-          i.productId === item.productId
+          cartItemKey(i) === key
             ? { ...i, ...item, quantity: clampQty(i.quantity + quantity) }
             : i,
         );
@@ -99,14 +108,20 @@ export function CartProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const setQuantity = useCallback((productId: string, quantity: number) => {
+  const setQuantity = useCallback((keyOrProductId: string, quantity: number) => {
     setItems((prev) =>
-      prev.map((i) => (i.productId === productId ? { ...i, quantity: clampQty(quantity) } : i)),
+      prev.map((i) =>
+        cartItemKey(i) === keyOrProductId || i.productId === keyOrProductId
+          ? { ...i, quantity: clampQty(quantity) }
+          : i,
+      ),
     );
   }, []);
 
-  const remove = useCallback((productId: string) => {
-    setItems((prev) => prev.filter((i) => i.productId !== productId));
+  const remove = useCallback((keyOrProductId: string) => {
+    setItems((prev) =>
+      prev.filter((i) => cartItemKey(i) !== keyOrProductId && i.productId !== keyOrProductId),
+    );
   }, []);
 
   const clear = useCallback(() => setItems([]), []);

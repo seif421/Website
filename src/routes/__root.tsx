@@ -155,7 +155,6 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         { property: "og:description", content: brand.seoDescription },
         { property: "og:type", content: "website" },
         { property: "og:site_name", content: brand.name },
-        { property: "og:url", content: `${SITE_URL}/` },
         ...(og ? [{ property: "og:image", content: og }] : []),
         { name: "twitter:card", content: og ? "summary_large_image" : "summary" },
         { name: "twitter:title", content: brand.seoTitle },
@@ -270,7 +269,7 @@ function RootComponent() {
           <Outlet />
           <PageTracker />
           <ArabicFiller lang={lang} />
-          <Toaster richColors position="top-right" />
+          <Toaster richColors position="bottom-left" />
           </WishlistProvider>
         </CartProvider>
       </AuthProvider>

@@ -57,4 +57,7 @@ export const home: Record<string, string> = {
   "Could not update your wishlist. Please try again.": "تعذّر تحديث قائمة أمنياتك. يرجى المحاولة مرة أخرى.",
   "Removed from wishlist": "تمت الإزالة من قائمة الأمنيات",
   "Saved to wishlist": "تم الحفظ في قائمة الأمنيات",
+  "Curated picks for you": "اختيارات مميزة لك",
+  "Shop online in Egypt and pay when your order arrives.": "تسوّق أونلاين في مصر وادفع عند استلام طلبك.",
+  "Select options": "اختر المقاس / الخيار",
 };

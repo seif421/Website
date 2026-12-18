@@ -1,5 +1,5 @@
 import { governorateLabel } from "@/lib/store/governorates";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { SiteLayout } from "@/components/site/layout";
@@ -58,7 +58,6 @@ function ReturnPage() {
   const { t } = useI18n();
   const { user, loading } = useAuth();
   const { order: presetOrder } = Route.useSearch();
-  const navigate = useNavigate();
   const [orders, setOrders] = useState<EligibleOrder[] | null>(null);
   const [blocked, setBlocked] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState<SavedAddress[]>([]);
@@ -75,11 +74,7 @@ function ReturnPage() {
   const [done, setDone] = useState<{ return_number: string; order_number: string } | null>(null);
 
   useEffect(() => {
-    if (loading) return;
-    if (!user) {
-      navigate({ to: "/auth", search: { redirect: "/returns/new" } as never });
-      return;
-    }
+    if (loading || !user) return;
     let live = true;
     (async () => {
       const [o, r, addrs] = await Promise.all([
@@ -174,7 +169,55 @@ function ReturnPage() {
     setDone(data as { return_number: string; order_number: string });
   }
 
-  if (loading || !user || orders === null) {
+  if (loading) {
+    return (
+      <SiteLayout>
+        <div className="grid min-h-[50vh] place-items-center">
+          <Loader2 className="size-6 animate-spin text-muted-foreground" />
+        </div>
+      </SiteLayout>
+    );
+  }
+
+  if (!user) {
+    return (
+      <SiteLayout>
+        <section className="mx-auto max-w-xl px-4 py-16">
+          <Card className="p-6 sm:p-8">
+            <h1 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
+              {t("Return request")}
+            </h1>
+            <p className="mt-2 text-sm text-muted-foreground">
+              {t("You can return items within {n} days of delivery if they are unused and in the original packaging.", { n: SITE.returnDays })}
+            </p>
+            <div className="mt-6 space-y-3">
+              <Link
+                to="/auth"
+                search={{ redirect: "/returns/new" }}
+                className="flex h-11 w-full items-center justify-center rounded-full bg-primary px-6 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
+              >
+                {t("Sign in to select your order")}
+              </Link>
+              <div className="rounded-xl border border-border bg-surface p-4 text-sm">
+                <p className="font-semibold text-foreground">{t("Ordered as a guest?")}</p>
+                <p className="mt-1 text-muted-foreground">
+                  {t("Send us your order number (RV-...) through our contact form and we will help you right away.")}
+                </p>
+                <Link
+                  to="/contact"
+                  className="mt-3 inline-flex font-semibold text-brand hover:underline"
+                >
+                  {t("Contact Us")} →
+                </Link>
+              </div>
+            </div>
+          </Card>
+        </section>
+      </SiteLayout>
+    );
+  }
+
+  if (orders === null) {
     return (
       <SiteLayout>
         <div className="grid min-h-[50vh] place-items-center">

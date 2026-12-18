@@ -59,7 +59,7 @@ function AuthPage() {
         <div className="flex flex-col items-center mb-8">
           <Logo />
           <p className="mt-3 text-sm text-muted-foreground">
-            {after ? t("Sign in or create an account to place your order.") : t("Shop online in Egypt.")}
+            {after ? t("Sign in or create an account to continue.") : t("Shop online in Egypt.")}
           </p>
         </div>
         <Card className="p-6 shadow-soft">

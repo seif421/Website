@@ -13,6 +13,8 @@ import { useSiteData } from "@/hooks/use-site-data";
 const DESC =
   "Shop online in Egypt. Pay cash on delivery, clear prices, honest delivery times and easy returns.";
 
+const SITE_URL = (import.meta.env.VITE_SITE_URL || "https://rivvo-shop.vercel.app").replace(/\/+$/, "");
+
 export const Route = createFileRoute("/")({
   loader: () => fetchHomeRows(),
   head: () => ({
@@ -21,8 +23,9 @@ export const Route = createFileRoute("/")({
       { name: "description", content: DESC },
       { property: "og:title", content: "Rivvo — Shop online in Egypt, pay on delivery" },
       { property: "og:description", content: DESC },
+      { property: "og:url", content: `${SITE_URL}/` },
     ],
-    links: [{ rel: "canonical", href: "/" }],
+    links: [{ rel: "canonical", href: `${SITE_URL}/` }],
   }),
   component: Index,
 });

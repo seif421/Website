@@ -41,7 +41,7 @@ export function ProductRow({ title, products, seeAll, tone = "plain" }: Props) {
             {t("See all")} <ChevronRight className="size-4 rtl:rotate-180" aria-hidden />
           </Link>
         </div>
-        <ul className="flex snap-x gap-3 overflow-x-auto p-4 sm:p-5">
+        <ul className="flex snap-x scroll-px-4 gap-3 overflow-x-auto p-4 sm:scroll-px-5 sm:p-5 [scrollbar-width:thin]">
           {products.map((p) => (
             <li key={p.id} className="w-44 shrink-0 snap-start sm:w-52">
               <ProductCard product={p} />

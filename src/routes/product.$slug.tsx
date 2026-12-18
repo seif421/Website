@@ -1,13 +1,15 @@
 import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { Check, Minus, Plus, Share2, ShieldCheck, Star } from "lucide-react";
+import { Check, Heart, Minus, Plus, Share2, ShieldCheck, Star } from "lucide-react";
 import { toast } from "sonner";
 import { SiteLayout } from "@/components/site/layout";
 import { ProductCard } from "@/components/site/product-card";
 import { useCart } from "@/hooks/use-cart";
+import { useWishlist } from "@/hooks/use-wishlist";
 import { useI18n } from "@/lib/i18n";
 import { formatMoney } from "@/lib/store/format";
 import { fetchProductPage } from "@/lib/store/queries";
+import { cleanShortSummary, parseDescriptionBlocks, parseInlineBold } from "@/lib/store/text";
 
 export const Route = createFileRoute("/product/$slug")({
   loader: async ({ params }) => {
@@ -156,21 +158,53 @@ function Gallery({ images, name }: { images: string[]; name: string }) {
 function ProductPage() {
   const { product: p, related, reviews } = Route.useLoaderData();
   const cart = useCart();
+  const wishlist = useWishlist();
   const navigate = useNavigate();
   const { t, lang } = useI18n();
   const [qty, setQty] = useState(1);
+  const [selectedVariantId, setSelectedVariantId] = useState<string | null>(() =>
+    p.variants.length === 1 ? p.variants[0].id : null,
+  );
+  const [variantError, setVariantError] = useState(false);
+
+  const selectedVariant = p.variants.find((v) => v.id === selectedVariantId) ?? null;
+  const saved = wishlist.has(p.id);
+  const displayPrice =
+    selectedVariant?.salePrice && selectedVariant.salePrice > 0
+      ? selectedVariant.salePrice
+      : selectedVariant?.price && selectedVariant.price > 0
+        ? selectedVariant.price
+        : p.price;
+  const inStock = selectedVariant ? selectedVariant.stock > 0 : p.inStock;
+  const cleanSummary = cleanShortSummary(p.shortDescription);
+  const descBlocks = p.description ? parseDescriptionBlocks(p.description) : [];
 
   const lowStock =
-    p.inStock &&
+    inStock &&
     p.availableUnits != null &&
     p.availableUnits > 0 &&
     p.availableUnits <= p.lowStockThreshold;
 
-  function addToCart() {
+  function addToCart(): boolean {
+    if (p.variants.length > 0 && !selectedVariant) {
+      setVariantError(true);
+      toast.error(t("Please choose an option first"));
+      return false;
+    }
+    setVariantError(false);
     cart.add(
-      { productId: p.id, slug: p.slug, name: p.name, price: p.price, image: p.images[0] ?? null },
+      {
+        productId: p.id,
+        slug: p.slug,
+        name: p.name,
+        price: displayPrice,
+        image: selectedVariant?.image ?? p.images[0] ?? null,
+        variantId: selectedVariant?.id ?? null,
+        variantName: selectedVariant?.name ?? null,
+      },
       qty,
     );
+    return true;
   }
 
   async function share() {
@@ -234,8 +268,8 @@ function ProductPage() {
             )}
 
             <div className="mt-5 flex flex-wrap items-baseline gap-3">
-              <span className="font-display text-3xl font-bold">{formatMoney(p.price)}</span>
-              {p.compareAt && (
+              <span className="font-display text-3xl font-bold">{formatMoney(displayPrice)}</span>
+              {p.compareAt && p.compareAt > displayPrice && (
                 <span className="text-lg text-muted-foreground line-through">
                   {formatMoney(p.compareAt)}
                 </span>
@@ -248,23 +282,65 @@ function ProductPage() {
             </div>
 
             <p
-              className={`mt-3 flex items-center gap-1.5 text-sm font-medium ${p.inStock ? "text-emerald-600" : "text-destructive"}`}
+              className={`mt-3 flex items-center gap-1.5 text-sm font-medium ${inStock ? "text-emerald-600" : "text-destructive"}`}
             >
-              {p.inStock && <Check className="size-4" aria-hidden />}
-              {!p.inStock
+              {inStock && <Check className="size-4" aria-hidden />}
+              {!inStock
                 ? t("Out of stock")
                 : lowStock
                   ? t("Only {n} left", { n: p.availableUnits ?? 0 })
                   : t("In stock")}
             </p>
 
-            {p.shortDescription && (
-              <p className="mt-5 leading-relaxed text-muted-foreground">{p.shortDescription}</p>
+            {cleanSummary && (
+              <p className="mt-5 leading-relaxed text-muted-foreground">{cleanSummary}</p>
+            )}
+
+            {p.variants.length > 0 && (
+              <div className="mt-6">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-foreground">
+                    {t("Size / Option")}
+                    {selectedVariant ? `: ${selectedVariant.name}` : ""}
+                  </span>
+                  {variantError && (
+                    <span className="text-xs font-medium text-destructive" role="alert">
+                      {t("Please choose an option first")}
+                    </span>
+                  )}
+                </div>
+                <div className="mt-2.5 flex flex-wrap gap-2" role="radiogroup" aria-label={t("Size / Option")}>
+                  {p.variants.map((v) => {
+                    const active = v.id === selectedVariantId;
+                    const oos = v.stock <= 0;
+                    return (
+                      <button
+                        key={v.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        disabled={oos}
+                        onClick={() => {
+                          setSelectedVariantId(v.id);
+                          setVariantError(false);
+                        }}
+                        className={`min-w-12 rounded-full border px-4 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 disabled:line-through ${
+                          active
+                            ? "border-brand bg-brand text-brand-foreground"
+                            : "border-input bg-background text-foreground hover:border-brand"
+                        }`}
+                      >
+                        {v.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             )}
 
             <div className="mt-6 flex flex-wrap items-center gap-3">
               <div
-                className="inline-flex h-12 items-center rounded-full border border-input"
+                className="inline-flex h-12 shrink-0 items-center rounded-full border border-input"
                 role="group"
                 aria-label={t("Quantity")}
               >
@@ -290,34 +366,43 @@ function ProductPage() {
               </div>
               <button
                 type="button"
-                disabled={!p.inStock}
-                onClick={() => {
-                  addToCart();
-                  toast.success(t("Added to cart"));
-                }}
-                className="h-12 flex-1 rounded-full bg-primary px-6 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+                onClick={() => wishlist.toggle(p.id)}
+                aria-label={saved ? t("Remove from wishlist") : t("Save to wishlist")}
+                aria-pressed={saved}
+                className="grid size-12 shrink-0 place-items-center rounded-full border border-input hover:bg-surface"
               >
-                {t("Add to cart")}
-              </button>
-              <button
-                type="button"
-                disabled={!p.inStock}
-                onClick={() => {
-                  addToCart();
-                  navigate({ to: "/cart" });
-                }}
-                className="h-12 rounded-full border border-input px-6 text-sm font-semibold transition-colors hover:bg-surface disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {t("Buy now")}
+                <Heart className={`size-4 ${saved ? "fill-destructive text-destructive" : ""}`} aria-hidden />
               </button>
               <button
                 type="button"
                 onClick={share}
                 aria-label={t("Share this product")}
-                className="grid size-12 place-items-center rounded-full border border-input hover:bg-surface"
+                className="grid size-12 shrink-0 place-items-center rounded-full border border-input hover:bg-surface"
               >
                 <Share2 className="size-4" aria-hidden />
               </button>
+              <div className="flex w-full gap-3 sm:w-auto sm:flex-1">
+                <button
+                  type="button"
+                  disabled={!inStock}
+                  onClick={() => {
+                    if (addToCart()) toast.success(t("Added to cart"));
+                  }}
+                  className="h-12 min-w-[140px] flex-1 whitespace-nowrap rounded-full bg-primary px-6 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {t("Add to cart")}
+                </button>
+                <button
+                  type="button"
+                  disabled={!inStock}
+                  onClick={() => {
+                    if (addToCart()) navigate({ to: "/cart" });
+                  }}
+                  className="h-12 min-w-[116px] flex-1 whitespace-nowrap rounded-full border border-input px-6 text-sm font-semibold transition-colors hover:bg-surface disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none"
+                >
+                  {t("Buy now")}
+                </button>
+              </div>
             </div>
 
             <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
@@ -349,10 +434,50 @@ function ProductPage() {
               <h2 id="about-heading" className="font-display text-xl font-bold">
                 {t("About this product")}
               </h2>
-              {p.description && (
-                <p className="mt-3 whitespace-pre-line leading-relaxed text-muted-foreground">
-                  {p.description}
-                </p>
+              {descBlocks.length > 0 && (
+                <div className="mt-3 space-y-3 text-sm leading-relaxed text-muted-foreground sm:text-base">
+                  {descBlocks.map((block, idx) => {
+                    if (block.type === "heading") {
+                      return (
+                        <h3 key={idx} className="pt-2 font-display text-base font-bold text-foreground">
+                          {block.text}
+                        </h3>
+                      );
+                    }
+                    if (block.type === "list") {
+                      return (
+                        <ul key={idx} className="list-disc space-y-1.5 ps-5">
+                          {block.items.map((item, i) => (
+                            <li key={i}>
+                              {parseInlineBold(item).map((seg, j) =>
+                                seg.bold ? (
+                                  <strong key={j} className="font-semibold text-foreground">
+                                    {seg.text}
+                                  </strong>
+                                ) : (
+                                  <span key={j}>{seg.text}</span>
+                                ),
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      );
+                    }
+                    return (
+                      <p key={idx}>
+                        {parseInlineBold(block.text).map((seg, j) =>
+                          seg.bold ? (
+                            <strong key={j} className="font-semibold text-foreground">
+                              {seg.text}
+                            </strong>
+                          ) : (
+                            <span key={j}>{seg.text}</span>
+                          ),
+                        )}
+                      </p>
+                    );
+                  })}
+                </div>
               )}
               {p.features.length > 0 && (
                 <ul className="mt-4 space-y-2">

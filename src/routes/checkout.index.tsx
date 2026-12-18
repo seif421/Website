@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { SiteLayout } from "@/components/site/layout";
-import { useCart } from "@/hooks/use-cart";
+import { cartItemKey, useCart } from "@/hooks/use-cart";
 import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
 import { formatMoney } from "@/lib/store/format";
@@ -106,10 +106,18 @@ function CheckoutPage() {
     });
   }, []);
 
-  const items = useMemo(
-    () => cart.items.map((i) => ({ product_id: i.productId, quantity: i.quantity })),
-    [cart.items],
-  );
+  const items = useMemo(() => {
+    const byId = new Map<string, number>();
+    for (const i of cart.items) byId.set(i.productId, (byId.get(i.productId) ?? 0) + i.quantity);
+    return [...byId.entries()].map(([product_id, quantity]) => ({ product_id, quantity }));
+  }, [cart.items]);
+
+  const variantNote = useMemo(() => {
+    const chosen = cart.items
+      .filter((i) => i.variantName)
+      .map((i) => `${i.name} (${i.variantName}) × ${i.quantity}`);
+    return chosen.length ? `Selected options: ${chosen.join("; ")}` : "";
+  }, [cart.items]);
 
   useEffect(() => {
     if (!cart.ready || items.length === 0) return;
@@ -167,7 +175,7 @@ function CheckoutPage() {
         city: get("city"),
         line1: get("line1"),
         line2: get("line2"),
-        notes: get("notes"),
+        notes: [variantNote, get("notes")].filter(Boolean).join("\n").slice(0, 400),
         coupon: voucher ?? "",
       },
     });
@@ -355,7 +363,7 @@ function CheckoutPage() {
               {t("Notes")} <span className="font-normal text-muted-foreground">{t("(optional)")}</span>
               <textarea name="notes" rows={2} maxLength={300} className={input} />
             </label>
-            {saved.length < MAX_ADDRESSES && picked === "new" && (
+            {user && saved.length < MAX_ADDRESSES && picked === "new" && (
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={saveIt} onChange={(e) => setSaveIt(e.target.checked)} className="size-4" />
                 {t("Save this address for my next order")}
@@ -403,15 +411,16 @@ function CheckoutPage() {
           </form>
 
           <aside
-            className="h-fit rounded-2xl border border-border bg-card p-5"
+            className="order-first h-fit rounded-2xl border border-border bg-card p-5 lg:order-last"
             aria-label={t("Order summary")}
           >
             <h2 className="font-display text-lg font-bold">{t("Order summary")}</h2>
             <ul className="mt-4 space-y-2 text-sm">
               {cart.items.map((i) => (
-                <li key={i.productId} className="flex justify-between gap-3">
+                <li key={cartItemKey(i)} className="flex justify-between gap-3">
                   <span className="text-muted-foreground">
                     {i.quantity} × {i.name}
+                    {i.variantName ? ` (${i.variantName})` : ""}
                   </span>
                 </li>
               ))}

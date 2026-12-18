@@ -92,23 +92,33 @@ export function ProductCard({ product }: { product: StoreProduct }) {
             </span>
           )}
         </div>
-        <button
-          type="button"
-          disabled={!product.inStock}
-          onClick={() => {
-            cart.add({
-              productId: product.id,
-              slug: product.slug,
-              name: product.name,
-              price: product.price,
-              image: product.image,
-            });
-            toast.success(t("Added to cart"));
-          }}
-          className="mt-2 h-9 w-full rounded-md bg-brand text-sm font-semibold text-brand-foreground transition-colors hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {product.inStock ? t("Add to cart") : t("Out of stock")}
-        </button>
+        {product.hasVariants && product.inStock ? (
+          <Link
+            to="/product/$slug"
+            params={{ slug: product.slug }}
+            className="mt-2 inline-flex h-9 w-full items-center justify-center rounded-md bg-brand text-sm font-semibold text-brand-foreground transition-colors hover:bg-brand/90"
+          >
+            {t("Select options")}
+          </Link>
+        ) : (
+          <button
+            type="button"
+            disabled={!product.inStock}
+            onClick={() => {
+              cart.add({
+                productId: product.id,
+                slug: product.slug,
+                name: product.name,
+                price: product.price,
+                image: product.image,
+              });
+              toast.success(t("Added to cart"));
+            }}
+            className="mt-2 h-9 w-full rounded-md bg-brand text-sm font-semibold text-brand-foreground transition-colors hover:bg-brand/90 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {product.inStock ? t("Add to cart") : t("Out of stock")}
+          </button>
+        )}
       </div>
     </article>
   );

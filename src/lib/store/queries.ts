@@ -26,6 +26,16 @@ export type StoreProduct = {
   isNew: boolean;
   categoryName: string | null;
   inStock: boolean;
+  hasVariants?: boolean;
+};
+
+export type ProductVariant = {
+  id: string;
+  name: string;
+  price: number | null;
+  salePrice: number | null;
+  stock: number;
+  image: string | null;
 };
 
 type ListRow = {
@@ -81,11 +91,24 @@ function isInStock(stock: StockInfo | undefined): boolean {
   return stock.available > 0 || stock.allowBackorder;
 }
 
+async function fetchVariantProductIds(ids: string[]): Promise<Set<string>> {
+  const set = new Set<string>();
+  if (ids.length === 0) return set;
+  const { data } = await supabase
+    .from("product_variants")
+    .select("product_id")
+    .in("product_id", ids)
+    .eq("is_active", true);
+  for (const r of (data ?? []) as { product_id: string }[]) set.add(r.product_id);
+  return set;
+}
+
 function toStoreProduct(
   row: ListRow,
   categories: Map<string, string>,
   stock: Map<string, StockInfo>,
   ar = false,
+  variantIds?: Set<string>,
 ): StoreProduct {
   const p = pricing(row);
   return {
@@ -103,24 +126,44 @@ function toStoreProduct(
     isNew: row.is_new_arrival === true,
     categoryName: row.category_id ? (categories.get(row.category_id) ?? null) : null,
     inStock: isInStock(stock.get(row.id)),
+    hasVariants: variantIds ? variantIds.has(row.id) : false,
   };
 }
 
 export async function fetchCategories(): Promise<Category[]> {
   const ar = (await getLang()) === "ar";
-  const { data, error } = await supabase
-    .from("categories")
-    .select("id, name, name_ar, slug, parent_id")
-    .eq("is_active", true)
-    .is("deleted_at", null)
-    .order("sort_order", { ascending: true });
+  const [{ data, error }, { data: prods }] = await Promise.all([
+    supabase
+      .from("categories")
+      .select("id, name, name_ar, slug, parent_id")
+      .eq("is_active", true)
+      .is("deleted_at", null)
+      .order("sort_order", { ascending: true }),
+    supabase
+      .from("products")
+      .select("category_id, subcategory_id")
+      .eq("is_active", true)
+      .eq("status", "published")
+      .is("deleted_at", null),
+  ]);
   if (error) throw new Error(error.message);
-  return ((data ?? []) as (Category & { name_ar?: string | null })[]).map((c) => ({
-    id: c.id,
-    name: (ar && c.name_ar) || c.name,
-    slug: c.slug,
-    parent_id: c.parent_id,
-  }));
+  const nonEmpty = new Set<string>();
+  for (const p of (prods ?? []) as { category_id: string | null; subcategory_id: string | null }[]) {
+    if (p.category_id) nonEmpty.add(p.category_id);
+    if (p.subcategory_id) nonEmpty.add(p.subcategory_id);
+  }
+  const rows = (data ?? []) as unknown as (Category & { name_ar?: string | null })[];
+  for (const c of rows) {
+    if (c.parent_id && nonEmpty.has(c.id)) nonEmpty.add(c.parent_id);
+  }
+  return rows
+    .filter((c) => nonEmpty.size === 0 || nonEmpty.has(c.id))
+    .map((c) => ({
+      id: c.id,
+      name: (ar && c.name_ar) || c.name,
+      slug: c.slug,
+      parent_id: c.parent_id,
+    }));
 }
 
 function published() {
@@ -135,8 +178,9 @@ function published() {
 async function hydrate(rows: ListRow[], categories: Category[]): Promise<StoreProduct[]> {
   const ar = (await getLang()) === "ar";
   const names = new Map(categories.map((c) => [c.id, c.name]));
-  const stock = await fetchStock(rows.map((r) => r.id));
-  return rows.map((r) => toStoreProduct(r, names, stock, ar));
+  const ids = rows.map((r) => r.id);
+  const [stock, variantIds] = await Promise.all([fetchStock(ids), fetchVariantProductIds(ids)]);
+  return rows.map((r) => toStoreProduct(r, names, stock, ar, variantIds));
 }
 
 // Characters that have a meaning inside a PostgREST filter string.
@@ -290,11 +334,15 @@ export type HomeRows = {
 
 /** Product rows for the homepage. A row is simply left out when it has no products. */
 export async function fetchHomeRows(): Promise<HomeRows> {
-  const [bestSellers, newest, categories] = await Promise.all([
-    fetchFeatured(12),
+  const [featuredPool, newest, categories] = await Promise.all([
+    fetchFeatured(24),
     fetchNewest(12),
     fetchCategories(),
   ]);
+  const newestIds = new Set(newest.map((p) => p.id));
+  // Avoid repeating the exact same 12 products in both Best sellers and New arrivals.
+  const distinctBest = featuredPool.filter((p) => !newestIds.has(p.id)).slice(0, 12);
+  const bestSellers = distinctBest.length >= 4 ? distinctBest : featuredPool.slice(0, 12);
   // Deals come from the whole catalog (the same products the "See all" page shows), not only from the rows above.
   const { data: dealRows } = await published()
     .or("sale_price.not.is.null,compare_at_price.not.is.null")
@@ -319,6 +367,7 @@ export type ProductDetail = StoreProduct & {
   features: string[];
   specs: Spec[];
   images: string[];
+  variants: ProductVariant[];
   sku: string | null;
   warranty: string | null;
   metaTitle: string | null;
@@ -362,7 +411,7 @@ export async function fetchProductPage(slug: string): Promise<ProductPageData | 
   if (!data) return null;
   const row = data as unknown as DetailRow;
 
-  const [categories, brandRes, stock, reviewsRes] = await Promise.all([
+  const [categories, brandRes, stock, reviewsRes, variantsRes] = await Promise.all([
     fetchCategories(),
     row.brand_id
       ? supabase.from("brands").select("name").eq("id", row.brand_id).maybeSingle()
@@ -375,11 +424,41 @@ export async function fetchProductPage(slug: string): Promise<ProductPageData | 
       .eq("is_approved", true)
       .order("created_at", { ascending: false })
       .limit(10),
+    supabase
+      .from("product_variants")
+      .select("id, name, price, sale_price, stock, image_url")
+      .eq("product_id", row.id)
+      .eq("is_active", true)
+      .order("position", { ascending: true }),
   ]);
+
+  const variants: ProductVariant[] = (
+    (variantsRes.data ?? []) as {
+      id: string;
+      name: string;
+      price: number | null;
+      sale_price: number | null;
+      stock: number | null;
+      image_url: string | null;
+    }[]
+  ).map((v) => ({
+    id: v.id,
+    name: v.name,
+    price: v.price != null ? Number(v.price) : null,
+    salePrice: v.sale_price != null ? Number(v.sale_price) : null,
+    stock: v.stock ?? 0,
+    image: v.image_url ? toImages([v.image_url])[0] ?? null : null,
+  }));
 
   const category = categories.find((c) => c.id === row.category_id) ?? null;
   const ar = (await getLang()) === "ar";
-  const base = toStoreProduct(row, new Map(categories.map((c) => [c.id, c.name])), stock, ar);
+  const base = toStoreProduct(
+    row,
+    new Map(categories.map((c) => [c.id, c.name])),
+    stock,
+    ar,
+    variants.length > 0 ? new Set([row.id]) : undefined,
+  );
   const info = stock.get(row.id);
 
   let related: StoreProduct[] = [];
@@ -399,6 +478,7 @@ export async function fetchProductPage(slug: string): Promise<ProductPageData | 
     features: toStringList(row.features),
     specs: toSpecs(row.specs),
     images: toImages(row.images),
+    variants,
     sku: row.sku,
     warranty: row.warranty,
     metaTitle: row.meta_title,
