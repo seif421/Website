@@ -86,4 +86,7 @@ export const shop: Record<string, string> = {
   "Customer reviews": "تقييمات العملاء",
   "No reviews yet.": "لا توجد تقييمات بعد.",
   "You may also like": "قد يعجبك أيضًا",
+  "Size / Option": "المقاس / الخيار",
+  "Option": "الخيار",
+  "Please choose an option first": "يرجى اختيار المقاس أو الخيار أولًا",
 };

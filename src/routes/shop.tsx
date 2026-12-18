@@ -97,6 +97,15 @@ function ShopPage() {
     setMax(search.max != null ? String(search.max) : "");
   }, [search.q, search.min, search.max]);
 
+  useEffect(() => {
+    if (!showFilters) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowFilters(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showFilters]);
+
   const topCategories = data.categories.filter((c) => !c.parent_id);
   const sort: SortKey = search.sort ?? "featured";
   const hasFilters = Boolean(
@@ -166,7 +175,7 @@ function ShopPage() {
                     }),
                   })
                 }
-                className="h-10 rounded-full border border-input bg-background px-3 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
+                className="h-10 rounded-full border border-input bg-background px-3 py-0 text-sm leading-normal outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
               >
                 {SORTS.map((s) => (
                   <option key={s} value={s}>

@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Minus, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { SiteLayout } from "@/components/site/layout";
-import { useCart } from "@/hooks/use-cart";
+import { cartItemKey, useCart } from "@/hooks/use-cart";
 import { useI18n } from "@/lib/i18n";
 import { formatMoney } from "@/lib/store/format";
 
@@ -40,8 +40,10 @@ function CartPage() {
         ) : (
           <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_340px]">
             <ul className="divide-y divide-border rounded-2xl border border-border bg-card">
-              {cart.items.map((item) => (
-                <li key={item.productId} className="flex gap-4 p-4 sm:p-5">
+              {cart.items.map((item) => {
+                const key = cartItemKey(item);
+                return (
+                <li key={key} className="flex gap-4 p-4 sm:p-5">
                   <Link
                     to="/product/$slug"
                     params={{ slug: item.slug }}
@@ -63,14 +65,21 @@ function CartPage() {
                   </Link>
                   <div className="flex flex-1 flex-col justify-between gap-3">
                     <div className="flex items-start justify-between gap-3">
-                      <Link
-                        to="/product/$slug"
-                        params={{ slug: item.slug }}
-                        className="font-semibold hover:underline"
-                      >
-                        {item.name}
-                      </Link>
-                      <p className="font-semibold">{formatMoney(item.price * item.quantity)}</p>
+                      <div>
+                        <Link
+                          to="/product/$slug"
+                          params={{ slug: item.slug }}
+                          className="font-semibold hover:underline"
+                        >
+                          {item.name}
+                        </Link>
+                        {item.variantName && (
+                          <p className="mt-0.5 text-xs font-medium text-muted-foreground">
+                            {t("Option")}: {item.variantName}
+                          </p>
+                        )}
+                      </div>
+                      <p className="shrink-0 font-semibold">{formatMoney(item.price * item.quantity)}</p>
                     </div>
                     <div className="flex items-center justify-between">
                       <div
@@ -80,7 +89,7 @@ function CartPage() {
                       >
                         <button
                           type="button"
-                          onClick={() => cart.setQuantity(item.productId, item.quantity - 1)}
+                          onClick={() => cart.setQuantity(key, item.quantity - 1)}
                           disabled={item.quantity <= 1}
                           aria-label={t("Decrease quantity")}
                           className="grid size-9 place-items-center rounded-full hover:bg-surface disabled:opacity-40"
@@ -92,7 +101,7 @@ function CartPage() {
                         </span>
                         <button
                           type="button"
-                          onClick={() => cart.setQuantity(item.productId, item.quantity + 1)}
+                          onClick={() => cart.setQuantity(key, item.quantity + 1)}
                           disabled={item.quantity >= 10}
                           aria-label={t("Increase quantity")}
                           className="grid size-9 place-items-center rounded-full hover:bg-surface disabled:opacity-40"
@@ -102,7 +111,7 @@ function CartPage() {
                       </div>
                       <button
                         type="button"
-                        onClick={() => cart.remove(item.productId)}
+                        onClick={() => cart.remove(key)}
                         className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-destructive"
                       >
                         <Trash2 className="size-4" aria-hidden /> {t("Remove")}
@@ -110,7 +119,8 @@ function CartPage() {
                     </div>
                   </div>
                 </li>
-              ))}
+                );
+              })}
             </ul>
 
             <aside

@@ -326,28 +326,46 @@ async function toArabicContent(d: SiteData): Promise<SiteData> {
 export async function fetchSiteData(): Promise<SiteData> {
   try {
     const ar = (await getLang()) === "ar";
-    const [cats, content] = await Promise.all([
+    const [cats, activeProds, content] = await Promise.all([
       supabase
         .from("categories")
         .select("id, name, name_ar, description_ar, slug, description, image_url, parent_id, is_featured, sort_order")
         .eq("is_active", true)
         .is("deleted_at", null)
         .order("sort_order", { ascending: true }),
+      supabase
+        .from("products")
+        .select("category_id, subcategory_id")
+        .eq("is_active", true)
+        .eq("status", "published")
+        .is("deleted_at", null),
       // The table is new, so the generated types do not list it yet.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (supabase as any).from("site_content").select("key, value"),
     ]);
+    const nonEmptyIds = new Set<string>();
+    for (const p of (activeProds.data ?? []) as { category_id: string | null; subcategory_id: string | null }[]) {
+      if (p.category_id) nonEmptyIds.add(p.category_id);
+      if (p.subcategory_id) nonEmptyIds.add(p.subcategory_id);
+    }
+    const rawCats = (cats.data ?? []) as unknown as Obj[];
+    // Keep any parent category that has products directly or via a child category.
+    for (const c of rawCats) {
+      if (c.parent_id && nonEmptyIds.has(String(c.id))) nonEmptyIds.add(String(c.parent_id));
+    }
     const byKey: Record<string, unknown> = {};
     for (const r of (content.data ?? []) as { key: string; value: unknown }[]) byKey[r.key] = r.value;
-    const categories: MenuCategory[] = ((cats.data ?? []) as unknown as Obj[]).map((c) => ({
-      id: String(c.id),
-      name: String((ar && c.name_ar) || c.name || ""),
-      slug: String(c.slug ?? ""),
-      description: (ar && typeof c.description_ar === "string" && c.description_ar) || (typeof c.description === "string" ? c.description : ""),
-      image: imageUrl(c.image_url),
-      parentId: (c.parent_id as string | null) ?? null,
-      featured: c.is_featured === true,
-    }));
+    const categories: MenuCategory[] = rawCats
+      .filter((c) => nonEmptyIds.size === 0 || nonEmptyIds.has(String(c.id)))
+      .map((c) => ({
+        id: String(c.id),
+        name: String((ar && c.name_ar) || c.name || ""),
+        slug: String(c.slug ?? ""),
+        description: (ar && typeof c.description_ar === "string" && c.description_ar) || (typeof c.description === "string" ? c.description : ""),
+        image: imageUrl(c.image_url),
+        parentId: (c.parent_id as string | null) ?? null,
+        featured: c.is_featured === true,
+      }));
     const result: SiteData = {
       brand: mergeBrand(byKey.brand),
       categories,

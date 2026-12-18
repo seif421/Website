@@ -139,6 +139,28 @@ export function Header() {
           </div>
         </div>
 
+        <div className="border-t border-border/60 px-4 py-2 md:hidden">
+          <form role="search" onSubmit={submitSearch}>
+            <div className="flex h-10 overflow-hidden rounded-lg border border-input bg-surface focus-within:border-brand focus-within:bg-background">
+              <input
+                type="search"
+                value={term}
+                onChange={(e) => setTerm(e.target.value)}
+                placeholder={site.general.searchPlaceholder}
+                className="min-w-0 flex-1 bg-transparent px-3.5 text-sm text-foreground outline-none placeholder:text-muted-foreground"
+                aria-label={t("Search products")}
+              />
+              <button
+                type="submit"
+                aria-label={t("Search")}
+                className="grid w-11 shrink-0 place-items-center bg-brand text-brand-foreground"
+              >
+                <Search className="size-4" aria-hidden />
+              </button>
+            </div>
+          </form>
+        </div>
+
         <div className="hidden bg-primary text-primary-foreground lg:block">
           <div className="mx-auto flex h-12 max-w-7xl items-center gap-6 px-4 sm:px-6 lg:px-8">
             <MegaMenu />

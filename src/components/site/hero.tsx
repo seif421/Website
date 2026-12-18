@@ -57,12 +57,16 @@ export function Hero() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1">
           {promos.slice(0, 2).map((p, i) => {
             const img = imageUrl(p.image);
+            const accent =
+              i === 0
+                ? "border-brand/25 bg-gradient-to-br from-brand/12 via-card to-card hover:border-brand/60"
+                : "border-primary/20 bg-gradient-to-br from-primary/10 via-card to-card hover:border-primary/50";
             return (
               <CmsLink
                 key={i}
                 href={p.link}
-                className={`group relative flex min-h-[140px] flex-col justify-end overflow-hidden rounded-2xl border p-5 transition-colors hover:border-brand/50 ${
-                  img ? "border-transparent text-white" : "border-border bg-surface"
+                className={`group relative flex min-h-[140px] flex-col justify-between overflow-hidden rounded-2xl border p-5 transition-all hover:shadow-soft ${
+                  img ? "border-transparent text-white" : accent
                 }`}
               >
                 {img && (
@@ -76,10 +80,15 @@ export function Hero() {
                     <span className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
                   </>
                 )}
-                <span className="relative font-display text-lg font-bold">{p.title}</span>
-                <span className={`relative text-sm ${img ? "text-white/85" : "text-muted-foreground"}`}>
-                  {p.text}
-                </span>
+                <div className="relative mt-auto">
+                  <span className="flex items-center justify-between gap-2 font-display text-lg font-bold">
+                    <span>{p.title}</span>
+                    <ChevronRight className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5 rtl:rotate-180" aria-hidden />
+                  </span>
+                  <span className={`mt-1 block text-sm ${img ? "text-white/85" : "text-muted-foreground"}`}>
+                    {p.text}
+                  </span>
+                </div>
               </CmsLink>
             );
           })}

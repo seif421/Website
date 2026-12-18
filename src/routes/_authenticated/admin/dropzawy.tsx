@@ -28,6 +28,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { slugify, logActivity } from "@/lib/admin/products-helpers";
+import { cleanImportedName, cleanShortSummary, cleanSpacing } from "@/lib/store/text";
 
 export const Route = createFileRoute("/_authenticated/admin/dropzawy")({
   component: DropzawyImportPage,
@@ -42,6 +43,7 @@ type ImportedProduct = {
   supplierPriceMax: string;
   sellingPrice: string;
   stock: string;
+  sizes: string;
   description: string;
   images: string[];
   shippingNote: string;
@@ -68,13 +70,14 @@ function makeProduct(raw: ExtractedProduct): ImportedProduct {
   return {
     sourceUrl: String(raw.sourceUrl ?? ""),
     supplierProductId: String(raw.supplierProductId ?? ""),
-    name: String(raw.name ?? ""),
+    name: cleanImportedName(String(raw.name ?? "")),
     vendor: String(raw.vendor ?? ""),
     supplierPriceMin: min > 0 ? String(min) : "",
     supplierPriceMax: max > 0 ? String(max) : "",
     sellingPrice: "",
     stock: "",
-    description: String(raw.description ?? ""),
+    sizes: "",
+    description: cleanSpacing(String(raw.description ?? "")),
     images: Array.isArray(raw.images)
       ? raw.images
           .filter((v): v is string => typeof v === "string" && /^https?:\/\//i.test(v))
@@ -236,8 +239,8 @@ function DropzawyImportPage() {
             .filter(Boolean)
             .join("\n"),
           manufacturer: p.vendor || null,
-          description: p.description.trim() || null,
-          short_description: p.description.trim().slice(0, 240) || null,
+          description: cleanSpacing(p.description.trim()) || null,
+          short_description: cleanShortSummary(p.description, 220),
           images: p.images,
           supplier_shipping_days: /two days|2 days/i.test(p.shippingNote) ? 2 : null,
           created_by: user.id,
@@ -256,6 +259,23 @@ function DropzawyImportPage() {
           .from("inventory")
           .upsert({ product_id: data.id, stock }, { onConflict: "product_id" });
         if (stockError) errors.push(`${p.name}: imported, but stock was not saved (${stockError.message})`);
+        const optionList = p.sizes
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .slice(0, 20);
+        if (optionList.length > 0) {
+          const variantRows = optionList.map((opt, idx) => ({
+            product_id: data.id,
+            name: opt,
+            options: { Option: opt },
+            stock,
+            is_active: true,
+            position: idx + 1,
+          }));
+          const { error: varErr } = await supabase.from("product_variants").insert(variantRows as never);
+          if (varErr) errors.push(`${p.name}: imported, but sizes were not saved (${varErr.message})`);
+        }
         imported++;
         importedUrls.add(p.sourceUrl);
         knownUrls.add(p.sourceUrl);
@@ -558,6 +578,30 @@ function DropzawyImportPage() {
                           onChange={(e) =>
                             updateProduct(index, { supplierProductId: e.target.value })
                           }
+                        />
+                      </div>
+                      <div className="space-y-1 sm:col-span-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <Label>Sizes / options (optional, comma-separated)</Label>
+                          <div className="flex gap-1.5">
+                            {["S, M, L, XL, 2XL", "M, L, XL, 2XL, 3XL", "M, L, XL, 2XL, 3XL, 4XL"].map(
+                              (preset) => (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  onClick={() => updateProduct(index, { sizes: preset })}
+                                  className="rounded border border-input px-2 py-0.5 text-[11px] font-medium text-muted-foreground hover:border-brand hover:text-foreground"
+                                >
+                                  {preset.replace(/, /g, "/")}
+                                </button>
+                              ),
+                            )}
+                          </div>
+                        </div>
+                        <Input
+                          value={p.sizes}
+                          onChange={(e) => updateProduct(index, { sizes: e.target.value })}
+                          placeholder="Leave empty if single size, or e.g. M, L, XL, 2XL, 3XL"
                         />
                       </div>
                     </div>
