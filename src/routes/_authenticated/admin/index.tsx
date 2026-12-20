@@ -87,16 +87,95 @@ type Dash = {
 
 const pct = (cur: number, prev: number) => (prev > 0 ? ((cur - prev) / prev) * 100 : null);
 const tip = { borderRadius: 8, border: "1px solid var(--border)" };
+const EXCLUDED_STATUSES = new Set(["cancelled", "refunded", "returned", "failed_payment"]);
+const DELIVERED_STATUSES = new Set(["delivered", "completed"]);
+
+type OrderSummaryRow = {
+  status: string;
+  subtotal: number | null;
+  discount: number | null;
+  shipping: number | null;
+  total: number | null;
+  created_at: string;
+};
+
+type CodAudit = {
+  deliveredGross: number;
+  deliveredNetProducts: number;
+  deliveredDiscounts: number;
+  deliveredOrders: number;
+  pipelineTotal: number;
+  pipelineOrders: number;
+  excludedCount30d: number;
+  excludedTotal30d: number;
+  returnedCount: number;
+  discounts30d: number;
+};
+
+function summarizeCodOrders(rows: OrderSummaryRow[]): CodAudit {
+  const cutoff30d = Date.now() - 30 * 86_400_000;
+  const out: CodAudit = {
+    deliveredGross: 0,
+    deliveredNetProducts: 0,
+    deliveredDiscounts: 0,
+    deliveredOrders: 0,
+    pipelineTotal: 0,
+    pipelineOrders: 0,
+    excludedCount30d: 0,
+    excludedTotal30d: 0,
+    returnedCount: 0,
+    discounts30d: 0,
+  };
+  for (const r of rows) {
+    const status = String(r.status ?? "");
+    const total = Number(r.total ?? 0);
+    const subtotal = Number(r.subtotal ?? 0);
+    const discount = Math.max(0, Number(r.discount ?? 0));
+    const recent = new Date(r.created_at).getTime() >= cutoff30d;
+
+    if (EXCLUDED_STATUSES.has(status)) {
+      if (status === "returned") out.returnedCount++;
+      if (recent) {
+        out.excludedCount30d++;
+        out.excludedTotal30d += total;
+      }
+      continue;
+    }
+
+    if (recent) out.discounts30d += discount;
+    if (DELIVERED_STATUSES.has(status)) {
+      out.deliveredOrders++;
+      out.deliveredGross += total;
+      out.deliveredDiscounts += discount;
+      out.deliveredNetProducts += Math.max(0, subtotal - discount);
+    } else {
+      out.pipelineOrders++;
+      out.pipelineTotal += total;
+    }
+  }
+  return out;
+}
 
 function Dashboard() {
   const [d, setD] = useState<Dash | null>(null);
+  const [cod, setCod] = useState<CodAudit | null>(null);
 
   async function load() {
     // These database functions are new, so the generated types do not list them yet.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data, error } = await (supabase as any).rpc("admin_dashboard");
+    const db = supabase as any;
+    const [{ data, error }, { data: orderRows }] = await Promise.all([
+      db.rpc("admin_dashboard"),
+      db
+        .from("orders")
+        .select("status,subtotal,discount,shipping,total,created_at")
+        .is("archived_at", null)
+        .is("deleted_at", null)
+        .limit(5000),
+    ]);
     if (error) return toast.error(error.message);
     setD(data as Dash);
+    if (Array.isArray(orderRows)) setCod(summarizeCodOrders(orderRows as OrderSummaryRow[]));
   }
   useEffect(() => {
     load();
@@ -117,32 +196,39 @@ function Dashboard() {
     (x) => x.direct + x.organic + x.social + x.paid + x.referral === 0,
   );
   const att = d.attention;
+  // admin_dashboard() computes delivered profit before subtracting voucher discounts; adjust here so net profit is honest.
+  const netDeliveredProfit = d.profit - (cod?.deliveredDiscounts ?? 0);
+  const deliveredRevenue = cod ? cod.deliveredGross : d.delivered_revenue;
+  const deliveredOrders = cod ? cod.deliveredOrders : d.delivered_orders;
+  const completedOutcomes = (cod?.deliveredOrders ?? 0) + (cod?.returnedCount ?? 0);
+  const deliveryRate =
+    completedOutcomes > 0 ? ((cod?.deliveredOrders ?? 0) / completedOutcomes) * 100 : null;
 
   return (
     <PageShell
       title="Dashboard"
-      description="Live numbers from your store. Sales count every order that was not cancelled, returned or refunded."
+      description="Live numbers from your store. Cancelled, returned, refunded, and failed orders are always excluded from revenue."
     >
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat
-          label="Today's sales"
+          label="Today's booked orders"
           value={money(d.today_sales)}
           delta={pct(d.today_sales, d.yesterday_sales)}
-          sub="vs yesterday"
+          sub="net after discounts · excludes cancelled/returned"
           icon={Banknote}
         />
         <Stat
-          label="This month"
+          label="This month (booked)"
           value={money(d.month_sales)}
           delta={pct(d.month_sales, d.prev_month_sales)}
-          sub="vs same days last month"
+          sub="active orders vs same days last month"
           icon={CalendarDays}
         />
         <Stat
           label="Orders, 30 days"
           value={String(d.orders_30d)}
           delta={pct(d.orders_30d, d.prev_orders_30d)}
-          sub="vs the 30 days before"
+          sub="excludes cancelled & returned"
           icon={ShoppingCart}
         />
         <Stat
@@ -153,31 +239,78 @@ function Dashboard() {
           icon={Users}
         />
         <Stat
-          label="Delivered revenue"
-          value={money(d.delivered_revenue)}
-          sub={`${d.delivered_orders} delivered orders`}
+          label="Delivered revenue (realized)"
+          value={money(deliveredRevenue)}
+          sub={
+            cod
+              ? `${deliveredOrders} delivered · ${money(cod.deliveredNetProducts)} net products`
+              : `${deliveredOrders} delivered orders`
+          }
           icon={Wallet}
         />
         <Stat
-          label="Profit (delivered)"
-          value={money(d.profit)}
-          sub="sales minus the cost set on each product"
+          label="Net profit (delivered)"
+          value={money(netDeliveredProfit)}
+          sub="net product sales minus discounts & product cost"
           icon={TrendingUp}
         />
         <Stat
           label="Conversion, 30 days"
           value={conversion === null ? "—" : `${conversion.toFixed(1)}%`}
-          sub="orders ÷ visitors"
+          sub="active orders ÷ visitors"
           icon={Percent}
         />
         <Stat
           label="Average order, 30 days"
           value={money(d.avg_order_30d)}
           delta={pct(d.avg_order_30d, d.prev_avg_order_30d)}
-          sub="vs the 30 days before"
+          sub="net total · excludes cancelled/returned"
           icon={Package}
         />
       </div>
+
+      {cod && (
+        <Card className="p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-semibold">COD revenue reality check</p>
+            <p className="text-xs text-muted-foreground">
+              Pending &amp; in-transit COD orders are not cash until delivered.
+            </p>
+          </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-lg border bg-surface/60 p-3">
+              <p className="text-xs text-muted-foreground">Delivered net product sales</p>
+              <p className="mt-1 text-base font-bold">{money(cod.deliveredNetProducts)}</p>
+              <p className="text-[11px] text-muted-foreground">
+                {cod.deliveredOrders} delivered · after {money(cod.deliveredDiscounts)} discounts
+              </p>
+            </div>
+            <div className="rounded-lg border bg-surface/60 p-3">
+              <p className="text-xs text-muted-foreground">Uncollected COD pipeline</p>
+              <p className="mt-1 text-base font-bold">{money(cod.pipelineTotal)}</p>
+              <p className="text-[11px] text-muted-foreground">
+                {cod.pipelineOrders} pending, confirmed, or in transit
+              </p>
+            </div>
+            <div className="rounded-lg border bg-surface/60 p-3">
+              <p className="text-xs text-muted-foreground">Excluded (30d cancelled / returned)</p>
+              <p className="mt-1 text-base font-bold">{money(cod.excludedTotal30d)}</p>
+              <p className="text-[11px] text-muted-foreground">
+                {cod.excludedCount30d} orders excluded from sales
+              </p>
+            </div>
+            <div className="rounded-lg border bg-surface/60 p-3">
+              <p className="text-xs text-muted-foreground">Delivery completion rate</p>
+              <p className="mt-1 text-base font-bold">
+                {deliveryRate === null ? "—" : `${deliveryRate.toFixed(1)}%`}
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                {cod.deliveredOrders} delivered vs {cod.returnedCount} returned (RTO)
+              </p>
+            </div>
+          </div>
+        </Card>
+      )}
 
       <Card className="p-5">
         <p className="text-sm font-semibold">Needs your attention</p>
