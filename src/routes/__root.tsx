@@ -13,6 +13,7 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { AuthProvider, useAuth } from "@/hooks/use-auth";
 import { trackPageView } from "@/lib/store/track";
+import { META_PIXEL_ID, trackMetaPageView } from "@/lib/store/meta-pixel";
 import { CartProvider } from "@/hooks/use-cart";
 import { WishlistProvider } from "@/hooks/use-wishlist";
 import { defaultSiteData, fetchSiteData, type SiteData } from "@/lib/store/content";
@@ -183,7 +184,15 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
               children: `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());if(!/^\\/(admin|setup-admin)/.test(location.pathname)){gtag('config','${GA_ID}')}`,
             },
           ]
-        : [])],
+        : []),
+        ...(META_PIXEL_ID
+          ? [
+              {
+                children: `!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','${META_PIXEL_ID}');if(!/^\\/(admin|setup-admin)/.test(location.pathname)){fbq('track','PageView');window.__rivvoPixelInitPath=location.pathname;}`,
+              },
+            ]
+          : []),
+      ],
       links: [
         { rel: "stylesheet", href: appCss },
         ...(icon ? [{ rel: "icon", href: icon }, { rel: "apple-touch-icon", href: icon }] : []),
@@ -212,6 +221,17 @@ function RootShell({ children }: { children: ReactNode }) {
         <HeadContent />
       </head>
       <body>
+        {META_PIXEL_ID && !inAdmin && (
+          <noscript>
+            <img
+              height="1"
+              width="1"
+              style={{ display: "none" }}
+              src={`https://www.facebook.com/tr?id=${META_PIXEL_ID}&ev=PageView&noscript=1`}
+              alt=""
+            />
+          </noscript>
+        )}
         {children}
         <Scripts />
       </body>
@@ -226,6 +246,7 @@ function PageTracker() {
   useEffect(() => {
     if (loading || isStaff || pathname.startsWith("/admin")) return;
     trackPageView(pathname);
+    trackMetaPageView(pathname);
   }, [pathname, loading, isStaff]);
   return null;
 }
