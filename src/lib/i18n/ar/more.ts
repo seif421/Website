@@ -102,7 +102,7 @@ export const more: Record<string, string> = {
   "Return shipping": "شحن المرتجع",
   "Unless the item is faulty, damaged or not what you ordered, the cost of sending the item back is paid by the customer.": "ما لم يكن المنتج معيبًا أو تالفًا أو مختلفًا عمّا طلبته، يتحمل العميل تكلفة شحن المنتج للإرجاع.",
   "Refunds": "استرداد الأموال",
-  "After we receive and inspect the returned item, we refund the item price to your original payment method. Banks usually take 5–10 business days to show the refund. Original shipping costs are refunded only if the item was faulty, damaged or incorrect.": "بعد أن نستلم المنتج المرتجع ونفحصه، نسترد لك سعر المنتج بنفس طريقة الدفع الأصلية. تستغرق البنوك عادةً من 5 إلى 10 أيام عمل لإظهار المبلغ. لا تُسترد مصاريف الشحن الأصلية إلا إذا كان المنتج معيبًا أو تالفًا أو خاطئًا.",
+  "After we receive and inspect the returned item, we refund the item price via InstaPay or Vodafone Cash within 24–48 hours. Original shipping costs are refunded only if the item was faulty, damaged or incorrect.": "بعد أن نستلم المنتج المرتجع ونفحصه، نحول لك سعر المنتج عبر إنستا باي (InstaPay) أو فودافون كاش خلال 24 إلى 48 ساعة. لا تُسترد مصاريف الشحن الأصلية إلا إذا كان المنتج معيبًا أو تالفًا أو خاطئًا.",
   "Faulty, damaged or wrong items": "المنتجات المعيبة أو التالفة أو الخاطئة",
   "If your item arrives faulty, damaged or different from what you ordered, tell us within {days} days of delivery and we will send a replacement or give a full refund, including return shipping.": "إذا وصلك المنتج معيبًا أو تالفًا أو مختلفًا عمّا طلبته، أبلغنا خلال {days} أيام من التسليم وسنرسل لك بديلًا أو نسترد لك المبلغ كاملًا شاملًا شحن الإرجاع.",
   "Items we cannot take back": "منتجات لا نستطيع استرجاعها",

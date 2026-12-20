@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CodTrustStrip } from "@/components/site/cod-trust-strip";
 import { SiteLayout } from "@/components/site/layout";
 import { cartItemKey, useCart } from "@/hooks/use-cart";
@@ -7,6 +7,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
 import { formatMoney } from "@/lib/store/format";
 import { sendOrderConfirmation } from "@/lib/store/order-email";
+import { stashOrderItemsForPixel, trackInitiateCheckout } from "@/lib/store/pixels";
 import { useI18n } from "@/lib/i18n";
 import { governorateLabel } from "@/lib/store/governorates";
 import {
@@ -60,6 +61,23 @@ function CheckoutPage() {
   const [picked, setPicked] = useState<string>("new");
   const [saveIt, setSaveIt] = useState(true);
   const [prefill, setPrefill] = useState<AddressInput | null>(null);
+  const trackedCheckout = useRef(false);
+
+  useEffect(() => {
+    if (trackedCheckout.current || !cart.ready || cart.items.length === 0) return;
+    trackedCheckout.current = true;
+    trackInitiateCheckout(
+      cart.subtotal,
+      cart.count,
+      cart.items.map((i) => ({
+        id: i.productId,
+        name: i.name,
+        price: i.price,
+        variant: i.variantName ?? null,
+        quantity: i.quantity,
+      })),
+    );
+  }, [cart.ready, cart.items, cart.subtotal, cart.count]);
 
   useEffect(() => {
     if (user?.email) setEmail((e) => e || user.email!);
@@ -186,6 +204,16 @@ function CheckoutPage() {
       return;
     }
     const order = data as { order_number: string; total: number };
+    stashOrderItemsForPixel(
+      order.order_number,
+      cart.items.map((i) => ({
+        id: i.productId,
+        name: i.name,
+        price: i.price,
+        variant: i.variantName ?? null,
+        quantity: i.quantity,
+      })),
+    );
     cart.clear();
     // Remember the address for next time. A problem here must never affect the order.
     if (user && saveIt && saved.length < MAX_ADDRESSES) {
