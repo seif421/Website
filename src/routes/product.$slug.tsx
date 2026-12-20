@@ -1,5 +1,5 @@
 import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, Heart, Minus, Plus, Share2, ShieldCheck, Star } from "lucide-react";
 import { toast } from "sonner";
 import { SiteLayout } from "@/components/site/layout";
@@ -10,6 +10,7 @@ import { useWishlist } from "@/hooks/use-wishlist";
 import { useI18n } from "@/lib/i18n";
 import { SITE } from "@/lib/site-config";
 import { formatMoney } from "@/lib/store/format";
+import { trackMetaContact, trackMetaViewContent } from "@/lib/store/meta-pixel";
 import { fetchProductPage } from "@/lib/store/queries";
 import { cleanShortSummary, parseDescriptionBlocks, parseInlineBold } from "@/lib/store/text";
 
@@ -189,6 +190,15 @@ function ProductPage() {
     p.availableUnits > 0 &&
     p.availableUnits <= p.lowStockThreshold;
 
+  useEffect(() => {
+    trackMetaViewContent({
+      id: p.id,
+      name: p.name,
+      category: p.categoryName,
+      price: p.price,
+    });
+  }, [p.id, p.name, p.categoryName, p.price]);
+
   function addToCart(): boolean {
     if (p.variants.length > 0 && !selectedVariant) {
       setVariantError(true);
@@ -219,6 +229,7 @@ function ProductPage() {
       return;
     }
     setVariantError(false);
+    trackMetaContact({ contentName: p.name, value: displayPrice * qty });
     const productUrl =
       typeof window !== "undefined"
         ? window.location.href.split("?")[0]

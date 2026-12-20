@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { trackMetaAddToCart } from "@/lib/store/meta-pixel";
 
 // A simple cart that lives in the visitor's browser (works without an account).
 // Prices saved here are only for display: the real price is always re-checked on the server at checkout.
@@ -95,6 +96,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const add = useCallback((item: Omit<CartItem, "quantity">, quantity = 1) => {
     const key = cartItemKey(item);
+    const addedQty = clampQty(quantity);
     setItems((prev) => {
       const existing = prev.find((i) => cartItemKey(i) === key);
       if (existing) {
@@ -104,7 +106,13 @@ export function CartProvider({ children }: { children: ReactNode }) {
             : i,
         );
       }
-      return [...prev, { ...item, quantity: clampQty(quantity) }];
+      return [...prev, { ...item, quantity: addedQty }];
+    });
+    trackMetaAddToCart({
+      id: item.productId,
+      name: item.name,
+      price: item.price,
+      quantity: addedQty,
     });
   }, []);
 

@@ -1,11 +1,12 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CodTrustStrip } from "@/components/site/cod-trust-strip";
 import { SiteLayout } from "@/components/site/layout";
 import { cartItemKey, useCart } from "@/hooks/use-cart";
 import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
 import { formatMoney } from "@/lib/store/format";
+import { trackMetaInitiateCheckout, trackMetaPurchase } from "@/lib/store/meta-pixel";
 import { sendOrderConfirmation } from "@/lib/store/order-email";
 import { useI18n } from "@/lib/i18n";
 import { governorateLabel } from "@/lib/store/governorates";
@@ -142,6 +143,16 @@ function CheckoutPage() {
     };
   }, [cart.ready, items, governorate, voucher]);
 
+  const trackedCheckout = useRef(false);
+  useEffect(() => {
+    if (!cart.ready || cart.items.length === 0 || trackedCheckout.current) return;
+    trackedCheckout.current = true;
+    trackMetaInitiateCheckout({
+      items: cart.items,
+      value: cart.subtotal,
+    });
+  }, [cart.ready, cart.items, cart.subtotal]);
+
   function applyVoucher() {
     const code = voucherInput.trim();
     if (!code) {
@@ -166,6 +177,7 @@ function CheckoutPage() {
     if (get("website")) return; // hidden field that only bots fill in
     setBusy(true);
     setError(null);
+    const purchasedItems = cart.items.map((i) => ({ productId: i.productId, quantity: i.quantity }));
     const { data, error: err } = await rpc("create_cod_order", {
       p_items: items,
       p_customer: {
@@ -186,6 +198,11 @@ function CheckoutPage() {
       return;
     }
     const order = data as { order_number: string; total: number };
+    trackMetaPurchase({
+      orderNumber: order.order_number,
+      items: purchasedItems,
+      value: order.total,
+    });
     cart.clear();
     // Remember the address for next time. A problem here must never affect the order.
     if (user && saveIt && saved.length < MAX_ADDRESSES) {
