@@ -120,6 +120,8 @@ function Totals({ items }: { items: [string, string][] }) {
 
 type OrderRow = {
   status: string;
+  subtotal: number | null;
+  discount: number | null;
   total: number;
   shipping: number;
   created_at: string;
@@ -132,8 +134,9 @@ function useOrders(days: number) {
     let live = true;
     setRows(null);
     db.from("orders")
-      .select("status,total,shipping,created_at,shipping_address")
+      .select("status,subtotal,discount,total,shipping,created_at,shipping_address")
       .is("archived_at", null)
+      .is("deleted_at", null)
       .gte("created_at", sinceIso(days))
       .order("created_at", { ascending: false })
       .limit(5000)
@@ -149,27 +152,46 @@ function useOrders(days: number) {
 
 function SalesReport({ days }: { days: number }) {
   const orders = useOrders(days);
-  const map = new Map<string, { orders: number; revenue: number }>();
+  const map = new Map<
+    string,
+    { orders: number; net_sales: number; discounts: number; delivered_revenue: number }
+  >();
+  let excludedOrders = 0;
+  let excludedValue = 0;
   for (const o of orders ?? []) {
-    if (!isSale(o.status)) continue;
+    if (!isSale(o.status)) {
+      excludedOrders++;
+      excludedValue += Number(o.total ?? 0);
+      continue;
+    }
     const d = cairoDay(o.created_at);
-    const cur = map.get(d) ?? { orders: 0, revenue: 0 };
+    const cur = map.get(d) ?? { orders: 0, net_sales: 0, discounts: 0, delivered_revenue: 0 };
+    const disc = Math.max(0, Number(o.discount ?? 0));
+    const netProducts = Math.max(0, Number(o.subtotal ?? o.total ?? 0) - disc);
     cur.orders++;
-    cur.revenue += Number(o.total ?? 0);
+    cur.net_sales += netProducts;
+    cur.discounts += disc;
+    if (o.status === "delivered" || o.status === "completed") {
+      cur.delivered_revenue += Number(o.total ?? 0);
+    }
     map.set(d, cur);
   }
   const rows = [...map.entries()]
     .map(([date, v]) => ({ date, ...v }))
     .sort((a, b) => b.date.localeCompare(a.date));
-  const totalRevenue = rows.reduce((s, r) => s + r.revenue, 0);
+  const totalNetSales = rows.reduce((s, r) => s + r.net_sales, 0);
+  const totalDelivered = rows.reduce((s, r) => s + r.delivered_revenue, 0);
+  const totalDiscounts = rows.reduce((s, r) => s + r.discounts, 0);
   const totalOrders = rows.reduce((s, r) => s + r.orders, 0);
   return (
     <Card className="mt-4 p-4">
       <Totals
         items={[
-          ["Sales", money(totalRevenue)],
-          ["Orders", String(totalOrders)],
-          ["Average order", money(totalOrders ? totalRevenue / totalOrders : 0)],
+          ["Net product sales (after discounts)", money(totalNetSales)],
+          ["Delivered cash revenue", money(totalDelivered)],
+          ["Discounts", money(totalDiscounts)],
+          ["Active orders", String(totalOrders)],
+          ["Excluded (cancelled / returned)", `${excludedOrders} (${money(excludedValue)})`],
         ]}
       />
       <ReportTable
@@ -177,13 +199,18 @@ function SalesReport({ days }: { days: number }) {
         rows={rows}
         cols={[
           ["date", "Date"],
-          ["orders", "Orders"],
-          ["revenue", "Sales", money],
+          ["orders", "Active orders"],
+          ["net_sales", "Net product sales", money],
+          ["discounts", "Discounts", money],
+          ["delivered_revenue", "Delivered cash", money],
         ]}
       />
       <ExportBar
         onCsv={() =>
-          downloadBlob("sales.csv", toCsv(rows as never, ["date", "orders", "revenue"] as never))
+          downloadBlob(
+            "sales.csv",
+            toCsv(rows as never, ["date", "orders", "net_sales", "discounts", "delivered_revenue"] as never),
+          )
         }
       />
     </Card>

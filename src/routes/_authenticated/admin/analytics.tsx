@@ -55,20 +55,100 @@ const SOURCE_LABEL: Record<string, string> = {
   Referral: "Other websites",
 };
 const PERIODS = [7, 30, 90] as const;
+const EXCLUDED_STATUSES = new Set(["cancelled", "refunded", "returned", "failed_payment"]);
+const DELIVERED_STATUSES = new Set(["delivered", "completed"]);
+
+type PeriodOrder = {
+  status: string;
+  subtotal: number | null;
+  discount: number | null;
+  shipping: number | null;
+  total: number | null;
+};
+
+type RevenueBreakdown = {
+  activeOrders: number;
+  activeNetRevenue: number;
+  deliveredOrders: number;
+  deliveredNetRevenue: number;
+  deliveredTotal: number;
+  pipelineOrders: number;
+  pipelineTotal: number;
+  discountsGiven: number;
+  excludedOrders: number;
+  excludedTotal: number;
+  returnedOrders: number;
+};
+
+function summarizePeriod(rows: PeriodOrder[]): RevenueBreakdown {
+  const b: RevenueBreakdown = {
+    activeOrders: 0,
+    activeNetRevenue: 0,
+    deliveredOrders: 0,
+    deliveredNetRevenue: 0,
+    deliveredTotal: 0,
+    pipelineOrders: 0,
+    pipelineTotal: 0,
+    discountsGiven: 0,
+    excludedOrders: 0,
+    excludedTotal: 0,
+    returnedOrders: 0,
+  };
+  for (const r of rows) {
+    const status = String(r.status ?? "");
+    const total = Number(r.total ?? 0);
+    const subtotal = Number(r.subtotal ?? 0);
+    const discount = Math.max(0, Number(r.discount ?? 0));
+    const netProducts = Math.max(0, subtotal - discount);
+
+    if (EXCLUDED_STATUSES.has(status)) {
+      b.excludedOrders++;
+      b.excludedTotal += total;
+      if (status === "returned") b.returnedOrders++;
+      continue;
+    }
+
+    b.activeOrders++;
+    b.activeNetRevenue += netProducts;
+    b.discountsGiven += discount;
+    if (DELIVERED_STATUSES.has(status)) {
+      b.deliveredOrders++;
+      b.deliveredTotal += total;
+      b.deliveredNetRevenue += netProducts;
+    } else {
+      b.pipelineOrders++;
+      b.pipelineTotal += total;
+    }
+  }
+  return b;
+}
 
 function AnalyticsPage() {
   const [days, setDays] = useState<number>(30);
   const [a, setA] = useState<A | null>(null);
+  const [rev, setRev] = useState<RevenueBreakdown | null>(null);
 
   useEffect(() => {
     let live = true;
     (async () => {
       // This database function is new, so the generated types do not list it yet.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { data, error } = await (supabase as any).rpc("admin_analytics", { p_days: days });
+      const db = supabase as any;
+      const sinceIso = new Date(Date.now() - days * 86_400_000).toISOString();
+      const [{ data, error }, { data: periodOrders }] = await Promise.all([
+        db.rpc("admin_analytics", { p_days: days }),
+        db
+          .from("orders")
+          .select("status,subtotal,discount,shipping,total")
+          .is("archived_at", null)
+          .is("deleted_at", null)
+          .gte("created_at", sinceIso)
+          .limit(5000),
+      ]);
       if (!live) return;
       if (error) return toast.error(error.message);
       setA(data as A);
+      if (Array.isArray(periodOrders)) setRev(summarizePeriod(periodOrders as PeriodOrder[]));
     })();
     return () => {
       live = false;
@@ -79,12 +159,15 @@ function AnalyticsPage() {
     ...s,
     name: SOURCE_LABEL[s.name] ?? s.name,
   }));
-  const conversion = a && a.visitors > 0 ? (a.orders / a.visitors) * 100 : null;
+  const activeOrders = rev ? rev.activeOrders : (a?.orders ?? 0);
+  const conversion = a && a.visitors > 0 ? (activeOrders / a.visitors) * 100 : null;
+  const rtoBase = (rev?.deliveredOrders ?? 0) + (rev?.returnedOrders ?? 0);
+  const rtoPct = rtoBase > 0 ? ((rev?.returnedOrders ?? 0) / rtoBase) * 100 : null;
 
   return (
     <PageShell
       title="Analytics"
-      description="Live numbers from your orders and shop visits. Visits are counted from the day tracking started."
+      description="Live numbers from your orders and shop visits. Cancelled, returned, refunded, and failed orders are excluded from all revenue totals."
       actions={
         <div className="flex gap-1 rounded-lg bg-muted p-1">
           {PERIODS.map((p) => (
@@ -107,16 +190,72 @@ function AnalyticsPage() {
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
             <Tile label="Visitors" value={a.visitors.toLocaleString()} />
             <Tile label="Pages viewed" value={a.page_views.toLocaleString()} />
-            <Tile label="Orders" value={a.orders.toLocaleString()} />
-            <Tile label="Sales" value={money(a.sales)} />
+            <Tile
+              label="Active orders"
+              value={activeOrders.toLocaleString()}
+              sub="excludes cancelled & returned"
+            />
+            <Tile
+              label="Delivered net revenue"
+              value={money(rev ? rev.deliveredNetRevenue : a.sales)}
+              sub={
+                rev
+                  ? `${rev.deliveredOrders} delivered · ${money(rev.deliveredTotal)} incl. shipping`
+                  : "net after discounts"
+              }
+            />
             <Tile
               label="Conversion"
               value={conversion === null ? "—" : `${conversion.toFixed(1)}%`}
+              sub="active orders ÷ visitors"
             />
           </div>
 
+          {rev && (
+            <Card className="p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-semibold">Net revenue &amp; COD breakdown ({a.days} days)</p>
+                <p className="text-xs text-muted-foreground">
+                  Net product sales exclude shipping fees, voucher discounts, cancelled, and returned orders.
+                </p>
+              </div>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-lg border bg-surface/60 p-3">
+                  <p className="text-xs text-muted-foreground">Booked net product sales</p>
+                  <p className="mt-1 text-base font-bold">{money(rev.activeNetRevenue)}</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    after {money(rev.discountsGiven)} in voucher discounts
+                  </p>
+                </div>
+                <div className="rounded-lg border bg-surface/60 p-3">
+                  <p className="text-xs text-muted-foreground">Uncollected COD pipeline</p>
+                  <p className="mt-1 text-base font-bold">{money(rev.pipelineTotal)}</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {rev.pipelineOrders} pending, confirmed, or in transit
+                  </p>
+                </div>
+                <div className="rounded-lg border bg-surface/60 p-3">
+                  <p className="text-xs text-muted-foreground">Cancelled / returned (excluded)</p>
+                  <p className="mt-1 text-base font-bold">{money(rev.excludedTotal)}</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {rev.excludedOrders} orders not counted in sales
+                  </p>
+                </div>
+                <div className="rounded-lg border bg-surface/60 p-3">
+                  <p className="text-xs text-muted-foreground">Return / RTO rate</p>
+                  <p className="mt-1 text-base font-bold">
+                    {rtoPct === null ? "—" : `${rtoPct.toFixed(1)}%`}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {rev.returnedOrders} returned of {rtoBase} completed
+                  </p>
+                </div>
+              </div>
+            </Card>
+          )}
+
           <div className="grid gap-4 lg:grid-cols-2">
-            <ChartCard title={`Daily sales (${a.days} days)`}>
+            <ChartCard title={`Daily booked orders (${a.days} days, excl. cancelled/returned)`}>
               <AreaChart data={a.daily_sales}>
                 <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
                 <XAxis dataKey="d" fontSize={11} interval="preserveStartEnd" />
@@ -125,13 +264,13 @@ function AnalyticsPage() {
                 <Area
                   type="monotone"
                   dataKey="sales"
-                  name="Sales"
+                  name="Booked net total"
                   stroke="#2563eb"
                   fill="rgba(37, 99, 235, 0.2)"
                 />
               </AreaChart>
             </ChartCard>
-            <ChartCard title="Weekly sales (8 weeks)">
+            <ChartCard title="Weekly booked orders (8 weeks, excl. cancelled/returned)">
               <BarChart data={a.weekly_sales}>
                 <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
                 <XAxis dataKey="w" fontSize={11} />
@@ -283,11 +422,12 @@ function AnalyticsPage() {
   );
 }
 
-function Tile({ label, value }: { label: string; value: string }) {
+function Tile({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <Card className="p-5">
       <p className="text-xs font-medium text-muted-foreground">{label}</p>
       <p className="mt-2 text-2xl font-bold tracking-tight">{value}</p>
+      {sub && <p className="mt-1 text-[11px] text-muted-foreground">{sub}</p>}
     </Card>
   );
 }
