@@ -54,7 +54,7 @@ function Page() {
           body: (
             <>
               <p>
-                {t("After we receive and inspect the returned item, we refund the item price to your original payment method. Banks usually take 5–10 business days to show the refund. Original shipping costs are refunded only if the item was faulty, damaged or incorrect.")}
+                {t("After we receive and inspect the returned item, we refund the item price via InstaPay or Vodafone Cash within 24–48 hours. Original shipping costs are refunded only if the item was faulty, damaged or incorrect.")}
               </p>
             </>
           ),

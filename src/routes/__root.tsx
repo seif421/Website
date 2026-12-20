@@ -8,10 +8,11 @@ import {
   HeadContent,
   Scripts,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { AuthProvider, useAuth } from "@/hooks/use-auth";
+import { trackPixelPageView } from "@/lib/store/pixels";
 import { trackPageView } from "@/lib/store/track";
 import { CartProvider } from "@/hooks/use-cart";
 import { WishlistProvider } from "@/hooks/use-wishlist";
@@ -103,6 +104,14 @@ function ErrorComponent({ error, reset }: { error: unknown; reset: () => void })
 const GA_ID = /^G-[A-Z0-9]{6,14}$/.test(import.meta.env.VITE_GA_MEASUREMENT_ID ?? "")
   ? (import.meta.env.VITE_GA_MEASUREMENT_ID as string)
   : "";
+// Optional Meta (Facebook/Instagram) Pixel. Off until VITE_META_PIXEL_ID is set. Never fires on /admin.
+const META_PIXEL_ID = /^\d{10,20}$/.test((import.meta.env.VITE_META_PIXEL_ID ?? "").trim())
+  ? (import.meta.env.VITE_META_PIXEL_ID as string).trim()
+  : "";
+// Optional TikTok Pixel. Off until VITE_TIKTOK_PIXEL_ID is set. Never fires on /admin.
+const TIKTOK_PIXEL_ID = /^[A-Z0-9]{10,32}$/i.test((import.meta.env.VITE_TIKTOK_PIXEL_ID ?? "").trim())
+  ? (import.meta.env.VITE_TIKTOK_PIXEL_ID as string).trim()
+  : "";
 // Google AdSense. Off until VITE_ADSENSE_CLIENT is set. Google checks for this exact tag when it reviews the site.
 const ADSENSE_ID = /^ca-pub-\d{10,20}$/.test(import.meta.env.VITE_ADSENSE_CLIENT ?? "")
   ? (import.meta.env.VITE_ADSENSE_CLIENT as string)
@@ -164,7 +173,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
           ? [{ name: "google-site-verification", content: GOOGLE_VERIFICATION }]
           : []),
       ],
-      // Google Analytics 4. Off until VITE_GA_MEASUREMENT_ID is set. Admin pages are never counted.
+      // Analytics & ad pixels. Off until their VITE_* IDs are set. Admin pages are never counted.
       scripts: [
         { type: "application/ld+json", children: identity },
         ...(ADSENSE_ID
@@ -177,13 +186,28 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
             ]
           : []),
         ...(GA_ID
-        ? [
-            { src: `https://www.googletagmanager.com/gtag/js?id=${GA_ID}`, async: true },
-            {
-              children: `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());if(!/^\\/(admin|setup-admin)/.test(location.pathname)){gtag('config','${GA_ID}')}`,
-            },
-          ]
-        : [])],
+          ? [
+              { src: `https://www.googletagmanager.com/gtag/js?id=${GA_ID}`, async: true },
+              {
+                children: `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());if(!/^\\/(admin|setup-admin)/.test(location.pathname)){gtag('config','${GA_ID}')}`,
+              },
+            ]
+          : []),
+        ...(META_PIXEL_ID
+          ? [
+              {
+                children: `if(!/^\\/(admin|setup-admin)/.test(location.pathname)){!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','${META_PIXEL_ID}');fbq('track','PageView');}`,
+              },
+            ]
+          : []),
+        ...(TIKTOK_PIXEL_ID
+          ? [
+              {
+                children: `if(!/^\\/(admin|setup-admin)/.test(location.pathname)){!function(w,d,t){w.TiktokAnalyticsObject=t;var ttq=w[t]=w[t]||[];ttq.methods=["page","track","identify","instances","debug","on","off","once","ready","alias","group","enableCookie","disableCookie","holdConsent","revokeConsent","grantConsent"],ttq.setAndDefer=function(t,e){t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}};for(var i=0;i<ttq.methods.length;i++)ttq.setAndDefer(ttq,ttq.methods[i]);ttq.instance=function(t){for(var e=ttq._i[t]||[],n=0;n<ttq.methods.length;n++)ttq.setAndDefer(e,ttq.methods[n]);return e};ttq.load=function(e,n){var r="https://analytics.tiktok.com/i18n/pixel/events.js";ttq._i=ttq._i||{},ttq._i[e]=[],ttq._i[e]._u=r,ttq._t=ttq._t||{},ttq._t[e]=+new Date,ttq._o=ttq._o||{},ttq._o[e]=n||{};var a=d.createElement("script");a.type="text/javascript",a.async=!0,a.src=r+"?sdkid="+e+"&lib="+t;var s=d.getElementsByTagName("script")[0];s.parentNode.insertBefore(a,s)};ttq.load('${TIKTOK_PIXEL_ID}');ttq.page();}(window,document,'ttq');}`,
+              },
+            ]
+          : []),
+      ],
       links: [
         { rel: "stylesheet", href: appCss },
         ...(icon ? [{ rel: "icon", href: icon }, { rel: "apple-touch-icon", href: icon }] : []),
@@ -223,9 +247,16 @@ function RootShell({ children }: { children: ReactNode }) {
 function PageTracker() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { loading, isStaff } = useAuth();
+  const firstPath = useRef<string | null>(null);
   useEffect(() => {
-    if (loading || isStaff || pathname.startsWith("/admin")) return;
+    if (loading || isStaff || pathname.startsWith("/admin") || pathname.startsWith("/setup-admin")) return;
     trackPageView(pathname);
+    if (firstPath.current === null) {
+      firstPath.current = pathname;
+    } else if (firstPath.current !== pathname) {
+      firstPath.current = pathname;
+      trackPixelPageView(pathname);
+    }
   }, [pathname, loading, isStaff]);
   return null;
 }

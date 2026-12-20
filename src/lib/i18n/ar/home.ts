@@ -60,4 +60,6 @@ export const home: Record<string, string> = {
   "Curated picks for you": "اختيارات مميزة لك",
   "Shop online in Egypt and pay when your order arrives.": "تسوّق أونلاين في مصر وادفع عند استلام طلبك.",
   "Select options": "اختر المقاس / الخيار",
+  "Open & inspect before paying": "افتح وعاين قدام المندوب قبل ما تدفع",
+  "Check your order in front of the courier — pay cash only when you are 100% happy.": "افتح الطرد وتأكد من طلبك قدام المندوب، وادفع كاش عند الاستلام بس لما تكون راضي 100%.",
 };

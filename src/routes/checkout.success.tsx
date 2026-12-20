@@ -1,6 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { SiteLayout } from "@/components/site/layout";
 import { formatMoney } from "@/lib/store/format";
+import { trackPurchase } from "@/lib/store/pixels";
 import { SITE } from "@/lib/site-config";
 import { useI18n } from "@/lib/i18n";
 
@@ -19,6 +21,12 @@ export const Route = createFileRoute("/checkout/success")({
 function SuccessPage() {
   const { t } = useI18n();
   const { order, total, emailed } = Route.useSearch();
+
+  useEffect(() => {
+    if (!order) return;
+    trackPurchase({ orderNumber: order, total });
+  }, [order, total]);
+
   const wa = SITE.whatsapp
     ? `https://wa.me/${SITE.whatsapp.replace(/\D/g, "")}?text=${encodeURIComponent(t("Hello, my order number is {order}", { order }))}`
     : "";

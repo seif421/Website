@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { trackAddToCart } from "@/lib/store/pixels";
 
 // A simple cart that lives in the visitor's browser (works without an account).
 // Prices saved here are only for display: the real price is always re-checked on the server at checkout.
@@ -94,17 +95,27 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, [items, ready]);
 
   const add = useCallback((item: Omit<CartItem, "quantity">, quantity = 1) => {
+    const qty = clampQty(quantity);
     const key = cartItemKey(item);
+    trackAddToCart(
+      {
+        id: item.productId,
+        name: item.name,
+        price: item.price,
+        variant: item.variantName ?? null,
+      },
+      qty,
+    );
     setItems((prev) => {
       const existing = prev.find((i) => cartItemKey(i) === key);
       if (existing) {
         return prev.map((i) =>
           cartItemKey(i) === key
-            ? { ...i, ...item, quantity: clampQty(i.quantity + quantity) }
+            ? { ...i, ...item, quantity: clampQty(i.quantity + qty) }
             : i,
         );
       }
-      return [...prev, { ...item, quantity: clampQty(quantity) }];
+      return [...prev, { ...item, quantity: qty }];
     });
   }, []);
 

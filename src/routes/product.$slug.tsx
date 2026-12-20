@@ -1,5 +1,5 @@
 import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, Heart, Minus, Plus, Share2, ShieldCheck, Star } from "lucide-react";
 import { toast } from "sonner";
 import { SiteLayout } from "@/components/site/layout";
@@ -10,6 +10,7 @@ import { useWishlist } from "@/hooks/use-wishlist";
 import { useI18n } from "@/lib/i18n";
 import { SITE } from "@/lib/site-config";
 import { formatMoney } from "@/lib/store/format";
+import { trackViewContent } from "@/lib/store/pixels";
 import { fetchProductPage } from "@/lib/store/queries";
 import { cleanShortSummary, parseDescriptionBlocks, parseInlineBold } from "@/lib/store/text";
 
@@ -182,6 +183,15 @@ function ProductPage() {
   const inStock = selectedVariant ? selectedVariant.stock > 0 : p.inStock;
   const cleanSummary = cleanShortSummary(p.shortDescription);
   const descBlocks = p.description ? parseDescriptionBlocks(p.description) : [];
+
+  useEffect(() => {
+    trackViewContent({
+      id: p.id,
+      name: p.name,
+      price: p.price,
+      category: p.categoryName,
+    });
+  }, [p.id, p.name, p.price, p.categoryName]);
 
   const lowStock =
     inStock &&
@@ -426,7 +436,7 @@ function ProductPage() {
                   type="button"
                   disabled={!inStock}
                   onClick={() => {
-                    if (addToCart()) navigate({ to: "/cart" });
+                    if (addToCart()) navigate({ to: "/checkout" });
                   }}
                   className="h-12 min-w-[116px] flex-1 whitespace-nowrap rounded-full border border-input px-6 text-sm font-semibold transition-colors hover:bg-surface disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none"
                 >
