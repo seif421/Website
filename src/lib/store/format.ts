@@ -2,8 +2,8 @@
 
 const egp = new Intl.NumberFormat("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 
-let moneyUnit = "EGP";
-/** Set by the language provider: "EGP" in English, "ج.م" in Arabic. */
+let moneyUnit = "ج.م";
+/** Set by the language provider: "ج.م" in Arabic (default), "EGP" in English. */
 export function setMoneyUnit(unit: string) {
   moneyUnit = unit;
 }

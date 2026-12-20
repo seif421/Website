@@ -213,8 +213,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: ReactNode }) {
   const { lang: chosen } = Route.useRouteContext();
-  const inAdmin = useRouterState({ select: (s) => s.location.pathname.startsWith("/admin") });
-  const lang = inAdmin ? "en" : chosen;
+  const inAdmin = useRouterState({
+    select: (s) =>
+      s.location.pathname.startsWith("/admin") || s.location.pathname.startsWith("/setup-admin"),
+  });
+  const lang = inAdmin ? "en" : (chosen ?? "ar");
   return (
     <html lang={lang} dir={lang === "ar" ? "rtl" : "ltr"}>
       <head>
@@ -244,7 +247,7 @@ function PageTracker() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { loading, isStaff } = useAuth();
   useEffect(() => {
-    if (loading || isStaff || pathname.startsWith("/admin")) return;
+    if (loading || isStaff || pathname.startsWith("/admin") || pathname.startsWith("/setup-admin")) return;
     trackPageView(pathname);
     trackMetaPageView(pathname);
   }, [pathname, loading, isStaff]);
@@ -255,7 +258,7 @@ function PageTracker() {
 // Visitors in Arabic trigger one pass; the admin keeps going until everything is done.
 function ArabicFiller({ lang }: { lang: string }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const inAdmin = pathname.startsWith("/admin");
+  const inAdmin = pathname.startsWith("/admin") || pathname.startsWith("/setup-admin");
   useEffect(() => {
     if (!inAdmin && lang !== "ar") return;
     let stop = false;

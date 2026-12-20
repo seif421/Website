@@ -29,17 +29,20 @@ export function translate(lang: Lang, en: string, vars?: Vars) {
 }
 
 const Ctx = createContext<I18n>({
-  lang: "en",
-  chosen: "en",
-  dir: "ltr",
+  lang: "ar",
+  chosen: "ar",
+  dir: "rtl",
   setLang: () => {},
-  t: (en, vars) => fill(en, vars),
+  t: (en, vars) => translate("ar", en, vars),
 });
 
 export function I18nProvider({ initial, children }: { initial: Lang; children: ReactNode }) {
   const [chosen, setLangState] = useState<Lang>(initial);
-  // The admin area stays in English.
-  const inAdmin = useRouterState({ select: (s) => s.location.pathname.startsWith("/admin") });
+  // The admin and setup-admin areas stay in English.
+  const inAdmin = useRouterState({
+    select: (s) =>
+      s.location.pathname.startsWith("/admin") || s.location.pathname.startsWith("/setup-admin"),
+  });
   const lang: Lang = inAdmin ? "en" : chosen;
 
   // Prices read this while the page renders.
