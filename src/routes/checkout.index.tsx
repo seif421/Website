@@ -1,5 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
+import { CodTrustStrip } from "@/components/site/cod-trust-strip";
 import { SiteLayout } from "@/components/site/layout";
 import { cartItemKey, useCart } from "@/hooks/use-cart";
 import { useAuth } from "@/hooks/use-auth";
@@ -245,7 +246,8 @@ function CheckoutPage() {
         <p className="mt-2 text-sm text-muted-foreground">
           {t("Pay cash on delivery. We call you to confirm before we ship.")}
         </p>
-        <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_340px]">
+        <CodTrustStrip compact className="mt-5" />
+        <div className="mt-6 grid gap-8 lg:grid-cols-[1fr_340px]">
           <form onSubmit={onSubmit} className="space-y-4">
             <h2 className="font-display text-lg font-bold">{t("Delivery details")}</h2>
             {saved.length > 0 && (
@@ -508,6 +510,9 @@ function CheckoutPage() {
             ) : (
               <p className="mt-4 text-sm text-muted-foreground">{t("Calculating…")}</p>
             )}
+            <p className="mt-4 rounded-lg bg-surface px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+              {t("Flat delivery fee per governorate — add more items without paying shipping twice.")}
+            </p>
           </aside>
         </div>
       </section>
