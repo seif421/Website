@@ -437,7 +437,7 @@ function ProductPage() {
                   type="button"
                   disabled={!inStock}
                   onClick={() => {
-                    if (addToCart()) navigate({ to: "/cart" });
+                    if (addToCart()) navigate({ to: "/checkout" });
                   }}
                   className="h-12 min-w-[116px] flex-1 whitespace-nowrap rounded-full border border-input px-6 text-sm font-semibold transition-colors hover:bg-surface disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none"
                 >

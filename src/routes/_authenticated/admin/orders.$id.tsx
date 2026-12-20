@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { Printer, Save, ArrowLeft, Copy, Phone, MessageCircle, Check } from "lucide-react";
+import { Printer, Save, ArrowLeft, Copy, Phone, MessageCircle, Check, AlertTriangle } from "lucide-react";
 import { PageShell } from "@/components/admin/page-shell";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -256,13 +256,21 @@ function OrderDetail() {
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
           <Card className="p-5">
-            <div className="flex items-center justify-between mb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <p className="font-semibold text-sm">Items</p>
-              <span
-                className={`rounded-full px-2 py-0.5 text-[10px] font-medium uppercase ${ORDER_STATUS_CLASS[order.status] ?? "bg-muted"}`}
-              >
-                {ORDER_STATUS_LABEL[order.status]}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                {order.payment_method === "cod" && Number(order.total) >= HIGH_VALUE_COD_EGP && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-warning/50 bg-warning/15 px-2.5 py-0.5 text-[11px] font-semibold text-foreground">
+                    <AlertTriangle className="size-3.5 text-warning" aria-hidden />
+                    High-Value COD
+                  </span>
+                )}
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-medium uppercase ${ORDER_STATUS_CLASS[order.status] ?? "bg-muted"}`}
+                >
+                  {ORDER_STATUS_LABEL[order.status]}
+                </span>
+              </div>
             </div>
             <table className="w-full text-sm">
               <thead className="text-xs text-muted-foreground uppercase">
@@ -364,7 +372,7 @@ function OrderDetail() {
             )}
           </Card>
 
-          <CustomerCard order={order} onStatus={setStatus} />
+          <CustomerCard order={order} items={items} onStatus={setStatus} />
           <SupplierCard
             order={order}
             items={items}
@@ -396,6 +404,8 @@ function OrderDetail() {
     </PageShell>
   );
 }
+
+const HIGH_VALUE_COD_EGP = 2500;
 
 function Row({ label, v }: { label: string; v: string }) {
   return (
@@ -445,18 +455,71 @@ function TrackingCard({
   );
 }
 
+function normalizeEgyptPhone(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  if (digits.startsWith("0020")) return digits.slice(2);
+  if (digits.startsWith("20") && digits.length >= 11) return digits;
+  if (digits.startsWith("0")) return `20${digits.slice(1)}`;
+  if (digits.startsWith("1") && digits.length === 10) return `20${digits}`;
+  return digits;
+}
+
 function waLink(phone: string, text?: string) {
-  const intl = phone.replace(/\D/g, "").replace(/^0/, "20");
+  const intl = normalizeEgyptPhone(phone);
   return `https://wa.me/${intl}${text ? `?text=${encodeURIComponent(text)}` : ""}`;
 }
 
-function CustomerCard({ order, onStatus }: { order: Order; onStatus: (s: string) => void }) {
+function buildArabicCodConfirmMessage(order: Order, items: Item[]): string {
+  const a = (order.shipping_address ?? {}) as Record<string, string>;
+  const customerName = a.full_name?.trim();
+  const address = [a.governorate, a.city, a.line1, a.line2].filter(Boolean).join("، ");
+  const itemLines = items.map((it) => `• ${it.quantity} × ${it.product_name}`);
+  const totalEgp = Math.round(Number(order.total ?? 0)).toLocaleString("en-EG");
+  return [
+    customerName ? `أهلًا يا ${customerName} 👋` : "أهلًا بحضرتك 👋",
+    `معاك فريق ريفو (Rivvo) لتأكيد طلبك رقم ${order.order_number}:`,
+    "",
+    ...itemLines,
+    ...(order.notes ? [`ملاحظات / المقاسات: ${order.notes}`] : []),
+    "",
+    `💰 الإجمالي شامل التوصيل: ${totalEgp} جنيه`,
+    ...(address ? [`📍 العنوان: ${address}`] : []),
+    "",
+    "📦 الدفع كاش عند الاستلام — افتح وعاين قدام المندوب قبل ما تدفع 👍",
+    "ممكن تأكدلنا إن البيانات والطلب تمام عشان نجهزه للشحن فورًا؟",
+  ].join("\n");
+}
+
+function CustomerCard({
+  order,
+  items,
+  onStatus,
+}: {
+  order: Order;
+  items: Item[];
+  onStatus: (s: string) => void;
+}) {
   const phone =
     order.phone ?? (order.shipping_address as Record<string, string> | null)?.phone ?? null;
   const needsConfirm = order.status === "pending";
+  const isHighValueCod = order.payment_method === "cod" && Number(order.total) >= HIGH_VALUE_COD_EGP;
   return (
     <Card className="p-5 space-y-3">
-      <p className="font-semibold text-sm">Customer</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-semibold text-sm">Customer</p>
+        {isHighValueCod && (
+          <span className="inline-flex items-center gap-1 rounded-full border border-warning/50 bg-warning/15 px-2 py-0.5 text-[11px] font-semibold text-foreground">
+            <AlertTriangle className="size-3 text-warning" aria-hidden />
+            High-Value COD
+          </span>
+        )}
+      </div>
+      {isHighValueCod && (
+        <p className="rounded-md border border-warning/40 bg-warning/10 p-2 text-xs text-foreground">
+          High-value COD order (≥ {money(HIGH_VALUE_COD_EGP)}). Double-confirm address &amp;
+          availability before dispatching to Dropzawy.
+        </p>
+      )}
       {phone ? (
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" asChild>
@@ -464,13 +527,18 @@ function CustomerCard({ order, onStatus }: { order: Order; onStatus: (s: string)
               <Phone className="size-4" /> {phone}
             </a>
           </Button>
-          <Button size="sm" variant="outline" asChild>
+          <Button
+            size="sm"
+            variant="outline"
+            className="border-[#25D366]/50 bg-[#25D366]/10 hover:bg-[#25D366]/15"
+            asChild
+          >
             <a
-              href={waLink(phone, `Hello, this is Rivvo about your order ${order.order_number}.`)}
+              href={waLink(phone, buildArabicCodConfirmMessage(order, items))}
               target="_blank"
               rel="noopener noreferrer"
             >
-              <MessageCircle className="size-4" /> WhatsApp
+              <MessageCircle className="size-4 text-[#25D366]" /> Confirm on WhatsApp
             </a>
           </Button>
         </div>
