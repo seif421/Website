@@ -61,12 +61,21 @@ export const Route = createFileRoute("/shop")({
   },
   loaderDeps: ({ search }) => search,
   loader: ({ deps }) => fetchShop(deps),
-  head: ({ loaderData }) => {
+  head: ({ loaderData, match }) => {
+    const ar = (match.context as { lang?: string } | undefined)?.lang !== "en";
     const cat = loaderData?.activeCategory;
-    const title = cat ? `${cat.name} — Rivvo` : "Shop — Rivvo";
+    const title = cat
+      ? `${cat.name} — ${ar ? "ريفو" : "Rivvo"}`
+      : ar
+        ? "المتجر — ريفو"
+        : "Shop — Rivvo";
     const description = cat
-      ? `Shop ${cat.name.toLowerCase()} at Rivvo.`
-      : "Browse our products and pay cash on delivery at Rivvo.";
+      ? ar
+        ? `تسوّق ${cat.name} من ريفو وادفع عند الاستلام.`
+        : `Shop ${cat.name.toLowerCase()} at Rivvo.`
+      : ar
+        ? "تصفّح منتجاتنا وادفع كاش عند الاستلام من ريفو."
+        : "Browse our products and pay cash on delivery at Rivvo.";
     return {
       meta: [
         { title },

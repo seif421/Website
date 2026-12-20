@@ -10,23 +10,32 @@ import { fetchHomeRows } from "@/lib/store/queries";
 import { useI18n } from "@/lib/i18n";
 import { useSiteData } from "@/hooks/use-site-data";
 
-const DESC =
+const TITLE_EN = "Rivvo — Shop online in Egypt, pay on delivery";
+const TITLE_AR = "ريفو — تسوّق أونلاين في مصر وادفع عند الاستلام";
+const DESC_EN =
   "Shop online in Egypt. Pay cash on delivery, clear prices, honest delivery times and easy returns.";
+const DESC_AR =
+  "تسوّق أونلاين في مصر. الدفع كاش عند الاستلام، أسعار واضحة، مواعيد توصيل دقيقة واسترجاع سهل.";
 
 const SITE_URL = (import.meta.env.VITE_SITE_URL || "https://rivvo-shop.vercel.app").replace(/\/+$/, "");
 
 export const Route = createFileRoute("/")({
   loader: () => fetchHomeRows(),
-  head: () => ({
-    meta: [
-      { title: "Rivvo — Shop online in Egypt, pay on delivery" },
-      { name: "description", content: DESC },
-      { property: "og:title", content: "Rivvo — Shop online in Egypt, pay on delivery" },
-      { property: "og:description", content: DESC },
-      { property: "og:url", content: `${SITE_URL}/` },
-    ],
-    links: [{ rel: "canonical", href: `${SITE_URL}/` }],
-  }),
+  head: ({ match }) => {
+    const ar = (match.context as { lang?: string } | undefined)?.lang !== "en";
+    const title = ar ? TITLE_AR : TITLE_EN;
+    const desc = ar ? DESC_AR : DESC_EN;
+    return {
+      meta: [
+        { title },
+        { name: "description", content: desc },
+        { property: "og:title", content: title },
+        { property: "og:description", content: desc },
+        { property: "og:url", content: `${SITE_URL}/` },
+      ],
+      links: [{ rel: "canonical", href: `${SITE_URL}/` }],
+    };
+  },
   component: Index,
 });
 

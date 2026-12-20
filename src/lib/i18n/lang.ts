@@ -4,7 +4,7 @@ import { LANG_COOKIE, type Lang } from "./index";
 
 function parse(cookie: string | null | undefined): Lang {
   const m = (cookie ?? "").match(new RegExp(`(?:^|;\\s*)${LANG_COOKIE}=(ar|en)`));
-  return m?.[1] === "ar" ? "ar" : "en";
+  return m?.[1] === "en" ? "en" : "ar";
 }
 
 const readOnServer = createServerFn({ method: "GET" }).handler(async () =>

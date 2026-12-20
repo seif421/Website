@@ -293,6 +293,7 @@ export function defaultSiteData(): SiteData {
 const TEXT_KEYS = new Set([
   "title", "text", "body", "heading", "intro", "q", "a", "alt",
   "announcement", "searchPlaceholder", "footerTagline", "address", "hours",
+  "seoTitle", "seoDescription",
 ]);
 
 function mapTexts<T>(value: T, fn: (s: string) => string, key = ""): T {
@@ -304,7 +305,7 @@ function mapTexts<T>(value: T, fn: (s: string) => string, key = ""): T {
 }
 
 async function toArabicContent(d: SiteData): Promise<SiteData> {
-  const parts = { home: d.home, general: d.general, about: d.about, contact: d.contact };
+  const parts = { brand: d.brand, home: d.home, general: d.general, about: d.about, contact: d.contact };
   // Ready-made Arabic for the built-in texts first; the rest goes to the translator.
   const todo = new Set<string>();
   mapTexts(parts, (s) => {
