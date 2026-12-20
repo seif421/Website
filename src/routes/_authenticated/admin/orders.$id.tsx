@@ -531,6 +531,7 @@ function SupplierCard({
       const id = p?.supplier_product_id ? ` (supplier code ${p.supplier_product_id})` : "";
       return `- ${it.quantity} x ${it.product_name}${id}`;
     }),
+    ...(order.notes ? [`Notes / Options: ${order.notes}`] : []),
     order.payment_method === "cod"
       ? `Cash to collect from customer: ${money(order.total)}`
       : "Paid online",
@@ -591,15 +592,18 @@ function ProfitCard({
     if (c == null) missing = true;
     else cost += Number(c) * it.quantity;
   }
-  const revenue = items.reduce((n, it) => n + Number(it.subtotal), 0);
+  const grossSales = items.reduce((n, it) => n + Number(it.subtotal), 0);
+  const discount = Math.max(0, Number(order.discount ?? 0));
+  const netSales = Math.max(0, grossSales - discount);
   return (
     <Card className="p-5 text-sm space-y-1">
       <p className="font-semibold">Profit estimate</p>
-      <Row label="Product sales" v={money(revenue)} />
+      <Row label="Product sales" v={money(grossSales)} />
+      {discount > 0 && <Row label="Voucher discount" v={`-${money(discount)}`} />}
       <Row label="Supplier cost" v={missing ? `${money(cost)}+` : money(cost)} />
       <div className="flex justify-between border-t pt-2 font-semibold">
         <span>Profit on products</span>
-        <span>{money(revenue - cost)}</span>
+        <span>{money(netSales - cost)}</span>
       </div>
       <p className="text-xs text-muted-foreground">
         Delivery fee charged to the customer: {money(order.shipping)}. Subtract the courier and COD

@@ -132,7 +132,7 @@ function toStoreProduct(
 
 export async function fetchCategories(): Promise<Category[]> {
   const ar = (await getLang()) === "ar";
-  const [{ data, error }, { data: prods }] = await Promise.all([
+  const [{ data, error }, { data: prods, error: prodsError }] = await Promise.all([
     supabase
       .from("categories")
       .select("id, name, name_ar, slug, parent_id")
@@ -144,20 +144,30 @@ export async function fetchCategories(): Promise<Category[]> {
       .select("category_id, subcategory_id")
       .eq("is_active", true)
       .eq("status", "published")
-      .is("deleted_at", null),
+      .is("deleted_at", null)
+      .limit(2000),
   ]);
   if (error) throw new Error(error.message);
-  const nonEmpty = new Set<string>();
-  for (const p of (prods ?? []) as { category_id: string | null; subcategory_id: string | null }[]) {
-    if (p.category_id) nonEmpty.add(p.category_id);
-    if (p.subcategory_id) nonEmpty.add(p.subcategory_id);
-  }
   const rows = (data ?? []) as unknown as (Category & { name_ar?: string | null })[];
-  for (const c of rows) {
-    if (c.parent_id && nonEmpty.has(c.id)) nonEmpty.add(c.parent_id);
+  const nonEmpty = new Set<string>();
+  if (!prodsError) {
+    for (const p of (prods ?? []) as { category_id: string | null; subcategory_id: string | null }[]) {
+      if (p.category_id) nonEmpty.add(p.category_id);
+      if (p.subcategory_id) nonEmpty.add(p.subcategory_id);
+    }
+    const parentById = new Map<string, string | null>(rows.map((c) => [c.id, c.parent_id]));
+    for (const id of [...nonEmpty]) {
+      const seen = new Set<string>([id]);
+      let parent = parentById.get(id) ?? null;
+      while (parent && !seen.has(parent)) {
+        seen.add(parent);
+        nonEmpty.add(parent);
+        parent = parentById.get(parent) ?? null;
+      }
+    }
   }
   return rows
-    .filter((c) => nonEmpty.size === 0 || nonEmpty.has(c.id))
+    .filter((c) => Boolean(prodsError) || nonEmpty.has(c.id))
     .map((c) => ({
       id: c.id,
       name: (ar && c.name_ar) || c.name,
@@ -298,13 +308,16 @@ export async function fetchShop(params: ShopParams): Promise<ShopResult> {
   };
 }
 
-/** Products for the homepage: featured first, then best sellers, then newest. */
+/** Products for the homepage: best sellers, trending, featured, and highest rated first. */
 export async function fetchFeatured(limit = 4): Promise<StoreProduct[]> {
   const categories = await fetchCategories();
   const { data, error } = await published()
-    .order("is_featured", { ascending: false })
     .order("is_best_seller", { ascending: false })
-    .order("created_at", { ascending: false })
+    .order("is_trending", { ascending: false })
+    .order("is_featured", { ascending: false })
+    .order("rating", { ascending: false, nullsFirst: false })
+    .order("review_count", { ascending: false })
+    .order("created_at", { ascending: true })
     .limit(limit);
   if (error) throw new Error(error.message);
   return hydrate((data ?? []) as unknown as ListRow[], categories);
@@ -326,6 +339,17 @@ export async function fetchNewest(limit = 12): Promise<StoreProduct[]> {
   return hydrate((data ?? []) as unknown as ListRow[], categories);
 }
 
+/** In-stock recommended products for the cart cross-sell row, excluding items already in the cart. */
+export async function fetchRecommendedProducts(
+  excludeIds: string[],
+  limit = 4,
+): Promise<StoreProduct[]> {
+  const exclude = new Set(excludeIds);
+  const poolSize = Math.min(36, Math.max(limit * 4, exclude.size + limit + 6));
+  const candidates = await fetchFeatured(poolSize);
+  return candidates.filter((p) => p.inStock && !exclude.has(p.id)).slice(0, limit);
+}
+
 export type HomeRows = {
   bestSellers: StoreProduct[];
   newest: StoreProduct[];
@@ -334,24 +358,67 @@ export type HomeRows = {
 
 /** Product rows for the homepage. A row is simply left out when it has no products. */
 export async function fetchHomeRows(): Promise<HomeRows> {
-  const [featuredPool, newest, categories] = await Promise.all([
-    fetchFeatured(24),
-    fetchNewest(12),
+  const [categories, bestPoolRes, newestRes, dealRes] = await Promise.all([
     fetchCategories(),
+    published()
+      .order("is_best_seller", { ascending: false })
+      .order("is_trending", { ascending: false })
+      .order("is_featured", { ascending: false })
+      .order("rating", { ascending: false, nullsFirst: false })
+      .order("review_count", { ascending: false })
+      .order("created_at", { ascending: true })
+      .limit(36),
+    published().order("created_at", { ascending: false }).limit(12),
+    published().or("sale_price.not.is.null,compare_at_price.not.is.null").range(0, 499),
   ]);
-  const newestIds = new Set(newest.map((p) => p.id));
-  // Avoid repeating the exact same 12 products in both Best sellers and New arrivals.
-  const distinctBest = featuredPool.filter((p) => !newestIds.has(p.id)).slice(0, 12);
-  const bestSellers = distinctBest.length >= 4 ? distinctBest : featuredPool.slice(0, 12);
-  // Deals come from the whole catalog (the same products the "See all" page shows), not only from the rows above.
-  const { data: dealRows } = await published()
-    .or("sale_price.not.is.null,compare_at_price.not.is.null")
-    .range(0, 499);
-  const deals = (await hydrate((dealRows ?? []) as unknown as ListRow[], categories))
-    .filter((p) => p.discountPct > 0)
+  if (bestPoolRes.error) throw new Error(bestPoolRes.error.message);
+  if (newestRes.error) throw new Error(newestRes.error.message);
+
+  const bestRows = (bestPoolRes.data ?? []) as unknown as ListRow[];
+  const newestRows = (newestRes.data ?? []) as unknown as ListRow[];
+  const dealRows = (dealRes.data ?? []) as unknown as ListRow[];
+
+  // Hydrate all unique homepage rows in a single batched stock + variants lookup.
+  const uniqueRows = new Map<string, ListRow>();
+  for (const r of [...bestRows, ...newestRows, ...dealRows]) {
+    if (!uniqueRows.has(r.id)) uniqueRows.set(r.id, r);
+  }
+  const hydrated = await hydrate([...uniqueRows.values()], categories);
+  const byId = new Map(hydrated.map((p) => [p.id, p]));
+
+  const newest = newestRows.map((r) => byId.get(r.id)).filter((p): p is StoreProduct => Boolean(p));
+  const deals = dealRows
+    .map((r) => byId.get(r.id))
+    .filter((p): p is StoreProduct => p != null && p.discountPct > 0)
     .sort((a, b) => b.discountPct - a.discountPct)
     .slice(0, 12);
-  return { bestSellers, newest, deals };
+
+  const bestPool = bestRows.map((r) => byId.get(r.id)).filter((p): p is StoreProduct => Boolean(p));
+  const newestIds = new Set(newest.map((p) => p.id));
+  const dealIds = new Set(deals.map((p) => p.id));
+
+  // Keep Best Sellers genuinely distinct from New Arrivals (and prefer fresh items not already in Deals).
+  const picked: StoreProduct[] = [];
+  const pickedIds = new Set<string>();
+  const addFrom = (list: StoreProduct[]) => {
+    for (const p of list) {
+      if (picked.length >= 12) break;
+      if (pickedIds.has(p.id)) continue;
+      picked.push(p);
+      pickedIds.add(p.id);
+    }
+  };
+
+  addFrom(bestPool.filter((p) => p.isBestSeller && !newestIds.has(p.id)));
+  addFrom(bestPool.filter((p) => !newestIds.has(p.id) && !dealIds.has(p.id)));
+  addFrom(bestPool.filter((p) => !newestIds.has(p.id)));
+  // Only backfill with overlap if the total catalog is tiny (< 16 products).
+  if (picked.length < 4) {
+    addFrom(bestPool.filter((p) => p.isBestSeller));
+    addFrom(bestPool);
+  }
+
+  return { bestSellers: picked, newest, deals };
 }
 
 export type Review = {

@@ -16,6 +16,7 @@ export type MenuCategory = {
   image: string | null;
   parentId: string | null;
   featured: boolean;
+  productCount: number;
 };
 
 export type Section = { show: boolean; title: string };
@@ -338,25 +339,36 @@ export async function fetchSiteData(): Promise<SiteData> {
         .select("category_id, subcategory_id")
         .eq("is_active", true)
         .eq("status", "published")
-        .is("deleted_at", null),
+        .is("deleted_at", null)
+        .limit(2000),
       // The table is new, so the generated types do not list it yet.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (supabase as any).from("site_content").select("key, value"),
     ]);
-    const nonEmptyIds = new Set<string>();
-    for (const p of (activeProds.data ?? []) as { category_id: string | null; subcategory_id: string | null }[]) {
-      if (p.category_id) nonEmptyIds.add(p.category_id);
-      if (p.subcategory_id) nonEmptyIds.add(p.subcategory_id);
-    }
     const rawCats = (cats.data ?? []) as unknown as Obj[];
-    // Keep any parent category that has products directly or via a child category.
-    for (const c of rawCats) {
-      if (c.parent_id && nonEmptyIds.has(String(c.id))) nonEmptyIds.add(String(c.parent_id));
+    const parentById = new Map<string, string | null>(
+      rawCats.map((c) => [String(c.id), c.parent_id ? String(c.parent_id) : null]),
+    );
+    const counts = new Map<string, number>();
+    if (!activeProds.error) {
+      for (const p of (activeProds.data ?? []) as { category_id: string | null; subcategory_id: string | null }[]) {
+        const touched = new Set<string>();
+        const addChain = (start: string | null) => {
+          let cur = start;
+          while (cur && !touched.has(cur)) {
+            touched.add(cur);
+            counts.set(cur, (counts.get(cur) ?? 0) + 1);
+            cur = parentById.get(cur) ?? null;
+          }
+        };
+        addChain(p.category_id);
+        addChain(p.subcategory_id);
+      }
     }
     const byKey: Record<string, unknown> = {};
     for (const r of (content.data ?? []) as { key: string; value: unknown }[]) byKey[r.key] = r.value;
     const categories: MenuCategory[] = rawCats
-      .filter((c) => nonEmptyIds.size === 0 || nonEmptyIds.has(String(c.id)))
+      .filter((c) => Boolean(activeProds.error) || (counts.get(String(c.id)) ?? 0) > 0)
       .map((c) => ({
         id: String(c.id),
         name: String((ar && c.name_ar) || c.name || ""),
@@ -365,6 +377,7 @@ export async function fetchSiteData(): Promise<SiteData> {
         image: imageUrl(c.image_url),
         parentId: (c.parent_id as string | null) ?? null,
         featured: c.is_featured === true,
+        productCount: counts.get(String(c.id)) ?? 0,
       }));
     const result: SiteData = {
       brand: mergeBrand(byKey.brand),

@@ -31,15 +31,40 @@ export const Route = createFileRoute("/sitemap.xml")({
           const [{ data: products }, { data: cats }] = await Promise.all([
             db
               .from("products")
-              .select("slug,updated_at")
+              .select("slug,updated_at,category_id,subcategory_id")
               .eq("is_active", true)
               .eq("status", "published")
               .is("deleted_at", null)
               .limit(5000),
-            db.from("categories").select("slug").is("deleted_at", null).limit(500),
+            db
+              .from("categories")
+              .select("id,slug,parent_id")
+              .eq("is_active", true)
+              .is("deleted_at", null)
+              .limit(500),
           ]);
-          for (const c of cats ?? [])
-            urls.push({ loc: `${origin}/shop?category=${encodeURIComponent(c.slug)}` });
+          const nonEmpty = new Set<string>();
+          for (const p of products ?? []) {
+            if (p.category_id) nonEmpty.add(p.category_id);
+            if (p.subcategory_id) nonEmpty.add(p.subcategory_id);
+          }
+          const parentById = new Map<string, string | null>(
+            (cats ?? []).map((c) => [c.id, c.parent_id]),
+          );
+          for (const id of [...nonEmpty]) {
+            const seen = new Set<string>([id]);
+            let parent = parentById.get(id) ?? null;
+            while (parent && !seen.has(parent)) {
+              seen.add(parent);
+              nonEmpty.add(parent);
+              parent = parentById.get(parent) ?? null;
+            }
+          }
+          for (const c of cats ?? []) {
+            if (nonEmpty.has(c.id)) {
+              urls.push({ loc: `${origin}/shop?category=${encodeURIComponent(c.slug)}` });
+            }
+          }
           for (const p of products ?? []) {
             urls.push({
               loc: `${origin}/product/${encodeURIComponent(p.slug)}`,
