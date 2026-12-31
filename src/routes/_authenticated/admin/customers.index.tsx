@@ -38,8 +38,18 @@ type Row = {
   orders: number;
   ltv: number;
   last_order: string | null;
+  guest?: boolean;
 };
 type Segment = "all" | "vip" | "new" | "returning" | "inactive" | "high_value";
+
+// Egyptian mobile number -> international digits for a wa.me link (01012345678 -> 201012345678).
+function waDigits(raw: string): string {
+  const d = raw.replace(/\D/g, "");
+  if (d.startsWith("0020")) return d.slice(2);
+  if (d.startsWith("20")) return d;
+  if (d.startsWith("0")) return "20" + d.slice(1);
+  return d.length === 10 && d.startsWith("1") ? "20" + d : d;
+}
 
 function CustomersPage() {
   const [rows, setRows] = useState<Row[]>([]);
@@ -55,7 +65,12 @@ function CustomersPage() {
         .select("id,email,full_name,phone,created_at")
         .order("created_at", { ascending: false })
         .limit(500),
-      supabase.from("orders").select("user_id,total,created_at,status").is("archived_at", null),
+      supabase
+        .from("orders")
+        .select("user_id,email,shipping_address,total,created_at,status")
+        .is("archived_at", null)
+        .order("created_at", { ascending: false })
+        .limit(5000),
     ]);
     if (pRes.error) toast.error(pRes.error.message);
     const profiles = (pRes.data ?? []) as {
@@ -66,26 +81,63 @@ function CustomersPage() {
       created_at: string;
     }[];
     const orders = (oRes.data ?? []) as {
-      user_id: string;
+      user_id: string | null;
+      email: string | null;
+      shipping_address: { full_name?: string; phone?: string } | null;
       total: number;
       created_at: string;
       status: string;
     }[];
-    const map = new Map<string, { orders: number; ltv: number; last_order: string | null }>();
-    for (const o of orders) {
-      if (["cancelled", "failed_payment"].includes(o.status)) continue;
-      const cur = map.get(o.user_id) ?? { orders: 0, ltv: 0, last_order: null };
+    const stat = () => ({ orders: 0, ltv: 0, last_order: null as string | null });
+    const add = (
+      cur: { orders: number; ltv: number; last_order: string | null },
+      o: { total: number; created_at: string },
+    ) => {
       cur.orders += 1;
       cur.ltv += Number(o.total ?? 0);
       if (!cur.last_order || o.created_at > cur.last_order) cur.last_order = o.created_at;
-      map.set(o.user_id, cur);
+    };
+    const byProfile = new Map<string, ReturnType<typeof stat>>();
+    const profileByEmail = new Map<string, string>();
+    for (const p of profiles) if (p.email) profileByEmail.set(p.email.trim().toLowerCase(), p.id);
+    // Buyers who checked out without an account: one customer per email (or per phone if no email).
+    const guests = new Map<string, Row>();
+    for (const o of orders) {
+      const email = (o.email ?? "").trim().toLowerCase();
+      const phone = String(o.shipping_address?.phone ?? "").trim();
+      const profileId = o.user_id ?? (email ? profileByEmail.get(email) : undefined);
+      const counts = !["cancelled", "failed_payment"].includes(o.status);
+      if (profileId) {
+        const cur = byProfile.get(profileId) ?? stat();
+        if (counts) add(cur, o);
+        byProfile.set(profileId, cur);
+        continue;
+      }
+      const key = email || `p:${phone.replace(/\D/g, "")}`;
+      if (key === "p:") continue;
+      let g = guests.get(key);
+      if (!g) {
+        g = {
+          id: `guest:${key}`,
+          email: email || null,
+          full_name: o.shipping_address?.full_name ?? null,
+          phone: phone || null,
+          created_at: o.created_at,
+          guest: true,
+          ...stat(),
+        };
+        guests.set(key, g);
+      }
+      if (o.created_at < g.created_at) g.created_at = o.created_at; // first order = "joined"
+      if (!g.phone && phone) g.phone = phone;
+      if (counts) add(g, o);
     }
-    setRows(
-      profiles.map((p) => ({
-        ...p,
-        ...(map.get(p.id) ?? { orders: 0, ltv: 0, last_order: null }),
-      })),
-    );
+    const all: Row[] = [
+      ...profiles.map((p) => ({ ...p, ...(byProfile.get(p.id) ?? stat()) })),
+      ...guests.values(),
+    ];
+    all.sort((x, y) => (y.last_order ?? y.created_at).localeCompare(x.last_order ?? x.created_at));
+    setRows(all);
     setLoading(false);
   }
   useEffect(() => {
@@ -100,7 +152,8 @@ function CustomersPage() {
           const s = q.toLowerCase();
           if (
             !(r.email ?? "").toLowerCase().includes(s) &&
-            !(r.full_name ?? "").toLowerCase().includes(s)
+            !(r.full_name ?? "").toLowerCase().includes(s) &&
+            !(r.phone ?? "").replace(/\s/g, "").includes(s.replace(/\s/g, ""))
           )
             return false;
         }
@@ -151,7 +204,7 @@ function CustomersPage() {
   return (
     <PageShell
       title="Customers"
-      description="Manage customers, tags, and lifetime value."
+      description="Everyone who has ordered or signed up, including guests who bought without an account."
       breadcrumbs={[{ label: "Admin", to: "/admin" }, { label: "Customers" }]}
       actions={
         <Button variant="outline" size="sm" onClick={exportCsv}>
@@ -181,7 +234,7 @@ function CustomersPage() {
             <Input
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Search name or email"
+              placeholder="Search name, email or phone"
               className="pl-8"
             />
           </div>
@@ -207,6 +260,7 @@ function CustomersPage() {
             <TableRow>
               <TableHead>Customer</TableHead>
               <TableHead>Email</TableHead>
+              <TableHead>Phone</TableHead>
               <TableHead>Orders</TableHead>
               <TableHead>LTV</TableHead>
               <TableHead>Last Order</TableHead>
@@ -216,13 +270,13 @@ function CustomersPage() {
           <TableBody>
             {loading ? (
               <TableRow>
-                <TableCell colSpan={6} className="py-10 text-center text-sm text-muted-foreground">
+                <TableCell colSpan={7} className="py-10 text-center text-sm text-muted-foreground">
                   Loading…
                 </TableCell>
               </TableRow>
             ) : filtered.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={6} className="py-10 text-center text-sm text-muted-foreground">
+                <TableCell colSpan={7} className="py-10 text-center text-sm text-muted-foreground">
                   No customers found.
                 </TableCell>
               </TableRow>
@@ -230,13 +284,22 @@ function CustomersPage() {
               filtered.map((r) => (
                 <TableRow key={r.id}>
                   <TableCell>
-                    <Link
-                      to="/admin/customers/$id"
-                      params={{ id: r.id }}
-                      className="font-medium hover:underline"
-                    >
-                      {r.full_name ?? "Unnamed"}
-                    </Link>
+                    {r.guest ? (
+                      <>
+                        <span className="font-medium">{r.full_name ?? "Unnamed"}</span>
+                        <Badge className="ml-2" variant="outline">
+                          Guest
+                        </Badge>
+                      </>
+                    ) : (
+                      <Link
+                        to="/admin/customers/$id"
+                        params={{ id: r.id }}
+                        className="font-medium hover:underline"
+                      >
+                        {r.full_name ?? "Unnamed"}
+                      </Link>
+                    )}
                     {r.ltv >= 10000 && (
                       <Badge className="ml-2" variant="default">
                         VIP
@@ -244,6 +307,21 @@ function CustomersPage() {
                     )}
                   </TableCell>
                   <TableCell className="text-sm">{r.email}</TableCell>
+                  <TableCell className="text-sm">
+                    {r.phone ? (
+                      <a
+                        href={`https://wa.me/${waDigits(r.phone)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="hover:underline"
+                        title="Open WhatsApp"
+                      >
+                        {r.phone}
+                      </a>
+                    ) : (
+                      "—"
+                    )}
+                  </TableCell>
                   <TableCell>{r.orders}</TableCell>
                   <TableCell className="font-medium">{money(r.ltv)}</TableCell>
                   <TableCell className="text-sm text-muted-foreground">
