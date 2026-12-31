@@ -106,6 +106,68 @@ ${payLine}
   return { subject: `Your ${SITE.name} order ${c.order_number}`, html, text };
 }
 
+// Egyptian mobile number -> international digits for a wa.me link (01012345678 -> 201012345678).
+function waNumber(raw: string): string {
+  let d = String(raw ?? "").replace(/\D/g, "");
+  if (d.startsWith("0020")) d = d.slice(2);
+  else if (d.startsWith("20")) d = d;
+  else if (d.startsWith("0")) d = "20" + d.slice(1);
+  else if (d.length === 10 && d.startsWith("1")) d = "20" + d;
+  return d;
+}
+
+// The email that tells the shop owner a new order needs confirming.
+export function buildOwnerAlertEmail(c: Confirmation) {
+  const a = c.address ?? {};
+  const address = [a.line1, a.line2, a.city, a.governorate].filter(Boolean).join(", ");
+  const phone = String(a.phone ?? "");
+  const wa = waNumber(phone);
+  const waText = `أهلاً ${a.full_name ?? ""}، معاك ${SITE.name} 👋 وصلنا طلبك رقم ${c.order_number} بإجمالي ${Math.round(Number(c.total) * 100) / 100} جنيه${c.cod ? " (الدفع عند الاستلام)" : ""}. عايزين نأكد معاك العنوان وميعاد التوصيل. تمام؟`;
+  const waLink = wa ? `https://wa.me/${wa}?text=${encodeURIComponent(waText)}` : "";
+  const adminLink = `${SITE.url.replace(/\/+$/, "")}/admin/orders`;
+  const btn = (href: string, label: string, bg: string) =>
+    `<a href="${esc(href)}" style="display:inline-block;margin:0 8px 8px 0;padding:11px 18px;border-radius:8px;background:${bg};color:#fff;font-size:14px;font-weight:bold;text-decoration:none">${label}</a>`;
+  const rows = c.items
+    .map(
+      (i) =>
+        `<tr><td style="padding:8px 0;border-bottom:1px solid #eee;font-size:14px;color:#111">${esc(i.name)}<br><span style="color:#666;font-size:13px">${esc(i.quantity)} × ${egp(i.unit_price)}</span></td><td style="padding:8px 0;border-bottom:1px solid #eee;font-size:14px;text-align:right;white-space:nowrap">${egp(i.subtotal)}</td></tr>`,
+    )
+    .join("");
+
+  const html = `<!doctype html><html><body style="margin:0;background:#f6f6f6;font-family:Arial,Helvetica,sans-serif">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f6f6f6;padding:24px 12px"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#fff;border-radius:12px;padding:28px"><tr><td>
+<p style="margin:0 0 4px;font-size:13px;color:#666">${esc(SITE.name)} · new order</p>
+<h1 style="margin:0 0 6px;font-size:22px;color:#111">New order ${esc(c.order_number)}</h1>
+<p style="margin:0 0 18px;font-size:16px;color:#111"><strong>${egp(c.total)}</strong> · ${c.cod ? "cash on delivery" : "paid online"}</p>
+<p style="margin:0 0 6px;font-size:14px;color:#111"><strong>${esc(a.full_name)}</strong></p>
+<p style="margin:0 0 4px;font-size:14px;color:#111">Phone: <a href="tel:${esc(phone)}" style="color:#111">${esc(phone)}</a></p>
+<p style="margin:0 0 4px;font-size:14px;color:#111">Address: ${esc(address)}</p>
+<p style="margin:0 0 18px;font-size:14px;color:#111">Email: ${esc(c.email)}</p>
+<div style="margin:0 0 18px">${waLink ? btn(waLink, "Confirm on WhatsApp", "#16a34a") : ""}${phone ? btn(`tel:${phone}`, "Call customer", "#2563eb") : ""}${btn(adminLink, "Open orders in admin", "#6d28d9")}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:10px;font-size:14px;color:#111">
+<tr><td style="padding:3px 0;color:#666">Delivery</td><td style="padding:3px 0;text-align:right">${c.shipping > 0 ? egp(c.shipping) : "Free"}</td></tr>
+${discountOf(c) > 0 ? `<tr><td style="padding:3px 0;color:#666">Voucher discount</td><td style="padding:3px 0;text-align:right">-${egp(discountOf(c))}</td></tr>` : ""}
+<tr><td style="padding:8px 0 0;font-weight:bold;border-top:1px solid #eee">Total</td><td style="padding:8px 0 0;font-weight:bold;text-align:right;border-top:1px solid #eee">${egp(c.total)}</td></tr>
+</table>
+<p style="margin:18px 0 0;font-size:12px;color:#888">Next step: confirm the order with the customer, then mark it Confirmed in the admin.</p>
+</td></tr></table></td></tr></table></body></html>`;
+
+  const text = [
+    `New order ${c.order_number}: ${egp(c.total)} (${c.cod ? "cash on delivery" : "paid online"})`,
+    `${a.full_name ?? ""} - ${phone}`,
+    address,
+    ...c.items.map((i) => `- ${i.quantity} x ${i.name}: ${egp(i.subtotal)}`),
+    waLink ? `WhatsApp: ${waLink}` : "",
+    `Admin: ${adminLink}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  return { subject: `🛒 New order ${c.order_number} · ${egp(c.total)}`, html, text };
+}
+
 export const sendOrderConfirmation = createServerFn({ method: "POST" })
   .inputValidator((d: { orderNumber: string }) => {
     if (typeof d?.orderNumber !== "string" || !/^[A-Z0-9-]{4,30}$/i.test(d.orderNumber))
@@ -137,17 +199,35 @@ export const sendOrderConfirmation = createServerFn({ method: "POST" })
       return { sent: false };
     }
     const c = order as unknown as Confirmation;
+    const nodemailer = (await import("nodemailer")).default;
+    const transport = nodemailer.createTransport({
+      host: "smtp.gmail.com",
+      port: 465,
+      secure: true,
+      auth: { user, pass: pass.replace(/\s/g, "") },
+      connectionTimeout: 8000,
+      socketTimeout: 8000,
+    });
+    // 1) Tell the shop owner. Independent of the customer's email, so it goes out even if that one fails.
+    const ownerTo = process.env.ORDER_ALERT_EMAIL || SITE.supportEmail || user;
+    const alertSend = (async () => {
+      try {
+        const alert = buildOwnerAlertEmail(c);
+        await transport.sendMail({
+          from: `${SITE.name} Orders <${user}>`,
+          to: ownerTo,
+          subject: alert.subject,
+          html: alert.html,
+          text: alert.text,
+        });
+      } catch (e) {
+        console.error("[order alert] send failed", e instanceof Error ? e.message : e);
+      }
+    })();
+    // 2) The customer's confirmation.
+    let sent = false;
     try {
       const mail = buildConfirmationEmail(c);
-      const nodemailer = (await import("nodemailer")).default;
-      const transport = nodemailer.createTransport({
-        host: "smtp.gmail.com",
-        port: 465,
-        secure: true,
-        auth: { user, pass: pass.replace(/\s/g, "") },
-        connectionTimeout: 8000,
-        socketTimeout: 8000,
-      });
       await transport.sendMail({
         from: `${SITE.name} <${user}>`,
         to: c.email,
@@ -156,13 +236,14 @@ export const sendOrderConfirmation = createServerFn({ method: "POST" })
         html: mail.html,
         text: mail.text,
       });
-      return { sent: true };
+      sent = true;
     } catch (e) {
       console.error("[order email] send failed", e instanceof Error ? e.message : e);
       await supabase.rpc(
         "release_order_confirmation" as never,
         { p_order_number: data.orderNumber, p_secret: secret } as never,
       );
-      return { sent: false };
     }
+    await alertSend;
+    return { sent };
   });
